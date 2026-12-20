@@ -27,3 +27,44 @@ def test_editorial_guides_bound_to_roles_and_writer_fallback(registry: AgentRegi
         for guide in guides:
             path = f".agents/skills/zavod-{guide}/SKILL.md"
             assert task["instruction_hashes"][path] == file_hash(ROOT / path)
+
+
+def test_installed_editorial_rules_are_available_to_assigned_roles(registry: AgentRegistry) -> None:
+    import yaml
+
+    for role, expected in (
+        ("scriptwriter", {"social", "hy-text", "hy-check"}),
+        ("resilience-generalist", {"social", "hy-text", "hy-check"}),
+        ("authorial-voice-guardian", {"hy-check", "hy-text"}),
+        ("distribution-growth", {"social", "analytics-and-reporting"}),
+    ):
+        hashes = registry.instruction_hashes(role)
+        for name in expected:
+            folder = ROOT / ".agents/skills" / name
+            doc = folder / "SKILL.md"
+            assert hashes[doc.relative_to(ROOT).as_posix()] == file_hash(doc)
+            assert (folder / "LICENSE").is_file()
+            policy = yaml.safe_load((folder / "agents/openai.yaml").read_text())["policy"]
+            assert policy["allow_implicit_invocation"] is False
+            for ref in (folder / "references").glob("*.md"):
+                assert hashes[ref.relative_to(ROOT).as_posix()] == file_hash(ref)
+
+    required = {
+        "hy-text": ["typography", "editorial-punctuation", "editorial-grammar",
+                    "anti-patterns", "info-style", "addenda", "business-writing", "ux-writing"],
+        "social": ["carousel-frameworks", "short-form-video", "platforms"],
+        "analytics-and-reporting": ["the-meter-framework", "metrics-by-goal-and-report"],
+    }
+    for name, tables in required.items():
+        for table in tables:
+            assert (ROOT / ".agents/skills" / name / "references" / f"{table}.md").is_file()
+
+
+def test_project_skill_metadata_is_discoverable() -> None:
+    import yaml
+
+    for doc in (ROOT / ".agents/skills").glob("*/SKILL.md"):
+        start, header, _ = doc.read_text(encoding="utf-8-sig").split("---", 2)
+        assert not start.strip(), doc
+        meta = yaml.safe_load(header)
+        assert meta.get("name") and meta.get("description"), doc

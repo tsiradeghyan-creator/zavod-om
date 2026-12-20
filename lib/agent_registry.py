@@ -124,10 +124,15 @@ class AgentRegistry:
 
     def instruction_hashes(self, agent_id: str) -> dict[str, str]:
         card = self.get(agent_id)
-        return {
-            raw: file_hash(_safe_repo_path(raw, suffix=".md"))
-            for raw in dict.fromkeys([*COMMON_AGENT_INSTRUCTIONS, *card["skills"]])
-        }
+        instructions = dict.fromkeys([*COMMON_AGENT_INSTRUCTIONS, *card["skills"]])
+        # The installed editorial guides load their rule tables on demand. Bind the
+        # tables to the same receipt even when the host reads only one of them.
+        for raw in card["skills"]:
+            if raw.startswith(".agents/skills/"):
+                references = (ROOT / raw).parent / "references"
+                for path in sorted(references.glob("*.md")):
+                    instructions[path.relative_to(ROOT).as_posix()] = None
+        return {raw: file_hash(_safe_repo_path(raw, suffix=".md")) for raw in instructions}
 
     def platform_adapter_hashes(self, agent_id: str) -> dict[str, str]:
         card = self.get(agent_id)
