@@ -10,12 +10,12 @@ import {
   TitledVideo,
   calculateTitledVideoMetadata,
 } from "./TitledVideo";
-import { EndTag, EndTagProps } from "./components/EndTag";
+import { EndTag } from "./components/EndTag";
 import { HeroTitle } from "./components/HeroTitle";
-import { ProductReveal, ProductRevealProps } from "./components/ProductReveal";
-import { CaptionOverlay, WordCaption } from "./components/CaptionOverlay";
-import { CollageBurst, CollageBurstProps } from "./CollageBurst";
-import { LyricOverlay, LyricOverlayProps } from "./LyricOverlay";
+import { ProductReveal } from "./components/ProductReveal";
+import { CaptionOverlay } from "./components/CaptionOverlay";
+import { CollageBurst } from "./CollageBurst";
+import { LyricOverlay } from "./LyricOverlay";
 
 // ---------------------------------------------------------------------------
 // Theme System — prevents every video from looking like dark fintech
@@ -235,7 +235,7 @@ export const Root: React.FC = () => {
           tagline: "Nothing included.",
           closer: "Less is nothing.",
           accentColor: "#00D4FF",
-        } as ProductRevealProps}
+        }}
       />
       <Composition
         id="ProductRevealVertical"
@@ -251,7 +251,7 @@ export const Root: React.FC = () => {
           tagline: "Nothing included.",
           closer: "Less is nothing.",
           accentColor: "#00D4FF",
-        } as ProductRevealProps}
+        }}
       />
       <Composition
         id="CaptionOverlayOnly"
@@ -261,7 +261,7 @@ export const Root: React.FC = () => {
         width={1920}
         height={1080}
         defaultProps={{
-          words: [] as WordCaption[],
+          words: [],
           wordsPerPage: 3,
           fontSize: 58,
           highlightColor: "#FACC15",
@@ -281,7 +281,7 @@ export const Root: React.FC = () => {
           curtainStartSeconds: 1.5,
           curtainEndSeconds: 3.0,
           clips: [],
-        } as CollageBurstProps}
+        }}
       />
       <Composition
         id="LyricOverlay"
@@ -294,7 +294,7 @@ export const Root: React.FC = () => {
           videoSrc: "",
           lyrics: [],
           bottomY: 0.88,
-        } as LyricOverlayProps}
+        }}
       />
       <Composition
         id="EndTag"
@@ -310,7 +310,7 @@ export const Root: React.FC = () => {
           fadeInSeconds: 0.6,
           holdSeconds: 4.3,
           fadeOutSeconds: 0.6,
-        } as EndTagProps}
+        }}
       />
       <Composition
         id="EndTagOverlay"
@@ -328,7 +328,7 @@ export const Root: React.FC = () => {
           holdSeconds: 5.69,
           fadeOutSeconds: 1.5,
           overlay: true,
-        } as EndTagProps}
+        }}
       />
     </>
   );

@@ -17,11 +17,15 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
+import tempfile
+from functools import wraps
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 import jsonschema
+from filelock import FileLock, Timeout
 
 from lib.checkpoint import (
     CheckpointValidationError,
@@ -85,12 +89,32 @@ def _write_immutable_json(path: Path, value: dict[str, Any], label: str) -> None
     _atomic_json(path, value)
 
 
+def _single_writer(operation):
+    """Serialize project mutations across sessions, without serializing worker threads."""
+    @wraps(operation)
+    def locked(pipeline_dir, project_id, *args, **kwargs):
+        project = Path(pipeline_dir) / project_id
+        project.mkdir(parents=True, exist_ok=True)
+        lock = FileLock(str(project / ".orchestrator.lock"), timeout=0)
+        try:
+            held = lock.acquire()
+        except Timeout as exc:
+            raise OrchestratorError(
+                f"Project {project_id!r} already has an active writer. Check run_state before retrying."
+            ) from exc
+        with held:
+            return operation(pipeline_dir, project_id, *args, **kwargs)
+    return locked
+
+
 def _agent_project_root(pipeline_dir: Path, project_id: str) -> Path:
     return Path(pipeline_dir) / project_id / AGENT_RUNTIME_DIRECTORY
 
 
 def _agent_run_root(pipeline_dir: Path, project_id: str, request_id: str) -> Path:
-    # request_id is schema-constrained to a single safe path component.
+    # Resume callers may supply an ID directly, without going through request validation.
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", request_id) or request_id in {".", ".."}:
+        raise OrchestratorError(f"Invalid agent request id: {request_id!r}")
     return _agent_project_root(pipeline_dir, project_id) / request_id
 
 
@@ -123,7 +147,10 @@ def _persist_agent_output(
     return envelope
 
 
-def _load_agent_output(run_root: Path, task_id: str, output_hash: str) -> dict[str, Any]:
+def _load_agent_output(
+    run_root: Path, task: dict[str, Any], output_hash: str, ledger: TaskLedger,
+) -> dict[str, Any]:
+    task_id = task["task_id"]
     path = _agent_output_path(run_root, task_id, output_hash)
     if not path.is_file():
         raise OrchestratorError(
@@ -134,18 +161,23 @@ def _load_agent_output(run_root: Path, task_id: str, output_hash: str) -> dict[s
     except Exception as exc:
         raise OrchestratorError(f"Agent task output is unreadable: {path}") from exc
     if (
-        envelope.get("task_id") != task_id
+        not isinstance(envelope, dict)
+        or envelope.get("task_id") != task_id
+        or envelope.get("agent_id") != task["agent_id"]
+        or envelope.get("output_artifact") != task["output_artifact"]
+        or "output" not in envelope
         or envelope.get("output_hash") != output_hash
     ):
         raise OrchestratorError(f"Agent task output identity does not match its receipt: {path}")
-    binding = envelope.get("hash_binding")
-    if binding == "payload":
-        matches = content_hash(envelope.get("output")) == output_hash
-    elif binding == "approved_action":
-        output = envelope.get("output")
-        matches = isinstance(output, dict) and output.get("approved_action_hash") == output_hash
+    # Only the plan may select the hash binding. An output cannot designate
+    # itself an owner receipt to escape payload verification.
+    if task["phase"] == "owner_gate":
+        matches = envelope.get("hash_binding") == "approved_action" and envelope["output"] == {
+            "approved_action_hash": output_hash, "approval": ledger._last_approval(task_id),
+        }
     else:
-        matches = False
+        matches = (envelope.get("hash_binding") == "payload"
+                   and content_hash(envelope["output"]) == output_hash)
     if not matches:
         raise OrchestratorError(f"Agent task output payload does not match its hash binding: {path}")
     return envelope
@@ -161,7 +193,7 @@ def _active_plan_hash(run_root: Path) -> str:
         raise OrchestratorError(f"Agent active plan pointer is unreadable: {pointer}") from exc
     plan_hash = value.get("plan_hash") if isinstance(value, dict) else None
     if (
-        value.get("version") != "1.0"
+        not isinstance(value, dict) or value.get("version") != "1.0"
         or not isinstance(plan_hash, str)
         or len(plan_hash) != 64
         or any(char not in "0123456789abcdef" for char in plan_hash)
@@ -183,9 +215,39 @@ def _load_agent_plan(run_root: Path, plan_hash: str) -> dict[str, Any]:
     return plan
 
 
+def _load_agent_request(run_root: Path, plan: dict[str, Any]) -> dict[str, Any]:
+    path = run_root / "request.json"
+    try:
+        request = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise OrchestratorError(f"Agent request is missing or unreadable: {path}") from exc
+    if (not isinstance(request, dict) or request.get("request_id") != run_root.name
+            or plan["request_id"] != run_root.name or content_hash(request) != plan["request_hash"]):
+        raise OrchestratorError(f"Agent request identity or hash mismatch: {path}")
+    return request
+
+
+def _dispatch_marker(run_root: Path, ledger: TaskLedger, task: dict[str, Any]) -> Path:
+    # The last per-task event changes on a real input pause, but not on process death.
+    # Whole-ledger heads can move when a parallel sibling completes.
+    event = ledger._events_for(task["task_id"])[-1]
+    return run_root / "dispatches" / ledger.data["plan_hash"] / f"{event['event_hash']}.json"
+
+
+def _pending_dispatches(run_root: Path, ledger: TaskLedger) -> dict[str, str]:
+    return {
+        task["task_id"]: task["idempotency_key"]
+        for task in ledger.plan["tasks"]
+        if task["external_side_effects"] == "approval_required"
+        and ledger.state(task["task_id"]) in {"approval_required", "input_required"}
+        and _dispatch_marker(run_root, ledger, task).is_file()
+    }
+
+
 def _agent_state_from_root(run_root: Path) -> dict[str, Any]:
     plan_hash = _active_plan_hash(run_root)
     plan = _load_agent_plan(run_root, plan_hash)
+    _load_agent_request(run_root, plan)
     ledger_path = run_root / "ledgers" / f"{plan_hash}.json"
     completion: dict[str, Any] | None = None
     if plan["routing_status"] == "ready":
@@ -197,32 +259,21 @@ def _agent_state_from_root(run_root: Path) -> dict[str, Any]:
             for event in ledger.data["events"]:
                 if event["to_state"] == "completed":
                     task = tasks[event["task_id"]]
-                    envelope = _load_agent_output(
-                        run_root,
-                        event["task_id"],
-                        event["output_hash"],
-                    )
-                    if (
-                        envelope.get("agent_id") != task["agent_id"]
-                        or envelope.get("output_artifact") != task["output_artifact"]
-                    ):
-                        raise OrchestratorError(
-                            f"Agent output contract does not match task {event['task_id']!r}."
-                        )
-                    if task["phase"] == "owner_gate":
-                        working = next(
-                            item for item in reversed(ledger.data["events"])
-                            if item["task_id"] == event["task_id"]
-                            and item["to_state"] == "working"
-                        )
-                        if envelope["output"].get("approval") != working["approval"]:
-                            raise OrchestratorError(
-                                f"Owner output receipt does not match ledger task {event['task_id']!r}."
-                            )
+                    _load_agent_output(run_root, task, event["output_hash"], ledger)
             completion = ledger.completion_report()
+            pending = _pending_dispatches(run_root, ledger)
+            if pending:
+                completion["status"] = "reconciliation_required"
+                completion["pending_dispatches"] = pending
         except AgentRuntimeError as exc:
             raise OrchestratorError(f"Agent execution ledger failed verification: {exc}") from exc
+    # A revision can itself need fallback. Walk its local immutable plans back
+    # to the original cross-request revision link, retaining the immediate link too.
+    parent = plan["supersedes_plan_hash"]
+    while parent and (run_root / "plans" / f"{parent}.json").is_file():
+        parent = _load_agent_plan(run_root, parent)["supersedes_plan_hash"]
     return {
+        "revision_of": parent,
         "request_id": plan["request_id"],
         "plan_hash": plan_hash,
         "supersedes_plan_hash": plan["supersedes_plan_hash"],
@@ -236,6 +287,7 @@ def _agent_state_from_root(run_root: Path) -> dict[str, Any]:
     }
 
 
+@_single_writer
 def initialize_agent_run(
     pipeline_dir: Path,
     project_id: str,
@@ -282,6 +334,7 @@ def _persist_agent_run(
     return _agent_state_from_root(run_root)
 
 
+@_single_writer
 def initialize_revision_run(
     pipeline_dir: Path,
     project_id: str,
@@ -349,6 +402,7 @@ def _project_agent_runs(pipeline_dir: Path, project_id: str) -> list[dict[str, A
     return states
 
 
+@_single_writer
 def activate_agent_fallback(
     pipeline_dir: Path,
     project_id: str,
@@ -356,6 +410,12 @@ def activate_agent_fallback(
     failed_task_id: str,
 ) -> dict[str, Any]:
     """Activate one allowlisted fallback while preserving the superseded plan and ledger."""
+    return _activate_agent_fallback(pipeline_dir, project_id, request_id, failed_task_id)
+
+
+def _activate_agent_fallback(
+    pipeline_dir: Path, project_id: str, request_id: str, failed_task_id: str,
+) -> dict[str, Any]:
     run_root = _agent_run_root(pipeline_dir, project_id, request_id)
     _agent_state_from_root(run_root)
     old_hash = _active_plan_hash(run_root)
@@ -376,79 +436,92 @@ def activate_agent_fallback(
     new_plan_path = run_root / "plans" / f"{new_hash}.json"
     _write_immutable_json(new_plan_path, new_plan, "fallback activation plan")
     new_ledger_path = run_root / "ledgers" / f"{new_hash}.json"
+    if _pending_dispatches(run_root, old_ledger) or "working" in report["states"].values():
+        raise OrchestratorError("Reconcile active host work before switching to a fallback plan.")
     if not new_ledger_path.exists():
-        new_ledger = TaskLedger.create(new_ledger_path, new_plan)
-        old_tasks = {task["task_id"]: task for task in old_plan["tasks"]}
-        new_tasks = {task["task_id"]: task for task in new_plan["tasks"]}
-        # Reuse only receipts whose complete task contract is byte-for-byte unchanged. Tasks
-        # downstream of the failed primary receive a new dependency/idempotency key and must run
-        # again; independent completed siblings are carried forward without paying twice.
-        for wave in sorted(new_plan["waves"], key=lambda value: value["wave"]):
-            for task_id in wave["task_ids"]:
-                if task_id not in old_tasks or old_tasks[task_id] != new_tasks[task_id]:
-                    continue
-                old_state = old_ledger.state(task_id)
-                if old_state == "failed":
-                    failure_event = next(
-                        event for event in reversed(old_ledger.data["events"])
-                        if event["task_id"] == task_id and event["to_state"] == "failed"
-                    )
-                    new_ledger.transition(
-                        task_id,
-                        "failed",
-                        evidence=[f"superseded-event:{failure_event['event_hash']}"],
-                        reason=(
-                            "Unchanged terminal failure carried from the superseded immutable "
-                            f"plan: {failure_event['reason']}"
-                        ),
-                    )
-                    continue
-                if old_state != "completed":
-                    continue
-                completion_event = next(
-                    event for event in reversed(old_ledger.data["events"])
-                    if event["task_id"] == task_id and event["to_state"] == "completed"
-                )
-                executor = completion_event["executor"]
-                if new_tasks[task_id]["external_side_effects"] == "approval_required":
-                    working_event = next(
-                        event for event in reversed(old_ledger.data["events"])
-                        if event["task_id"] == task_id and event["to_state"] == "working"
-                    )
-                    new_ledger.transition(
-                        task_id,
-                        "approval_required",
-                        reason="Approval state carried from the superseded immutable plan.",
-                    )
-                    new_ledger.transition(
-                        task_id,
-                        "working",
-                        executor=executor,
-                        approval=working_event["approval"],
-                        reason="Unchanged completed task carried from the superseded plan.",
-                    )
-                else:
-                    new_ledger.transition(
-                        task_id,
-                        "working",
-                        executor=executor,
-                        reason="Unchanged completed task carried from the superseded plan.",
-                    )
-                new_ledger.transition(
-                    task_id,
-                    "completed",
-                    executor=executor,
-                    output_hash=completion_event["output_hash"],
-                    evidence=completion_event["evidence"],
-                    verdict=completion_event["verdict"],
-                    reason="Verified receipt carried from the superseded immutable plan.",
-                )
+        # Do not make an incomplete carry-forward visible after a crash.
+        with tempfile.TemporaryDirectory(dir=new_ledger_path.parent) as staging:
+            staged_path = Path(staging) / new_ledger_path.name
+            new_ledger = TaskLedger.create(staged_path, new_plan)
+            _carry_forward(old_plan, old_ledger, new_plan, new_ledger)
+            os.replace(staged_path, new_ledger_path)
     else:
         TaskLedger.load(new_ledger_path, new_plan)
     _atomic_json(run_root / "active_plan.json", {"version": "1.0", "plan_hash": new_hash})
     return _agent_state_from_root(run_root)
 
 
+def _carry_forward(
+    old_plan: dict[str, Any], old_ledger: TaskLedger, new_plan: dict[str, Any], new_ledger: TaskLedger,
+) -> None:
+    old_tasks = {task["task_id"]: task for task in old_plan["tasks"]}
+    new_tasks = {task["task_id"]: task for task in new_plan["tasks"]}
+    # Reuse only receipts whose complete task contract is byte-for-byte unchanged. Tasks
+    # downstream of the failed primary receive a new dependency/idempotency key and must run
+    # again; independent completed siblings are carried forward without paying twice.
+    for wave in sorted(new_plan["waves"], key=lambda value: value["wave"]):
+        for task_id in wave["task_ids"]:
+            if task_id not in old_tasks or old_tasks[task_id] != new_tasks[task_id]:
+                continue
+            old_state = old_ledger.state(task_id)
+            if old_state == "failed":
+                failure_event = next(
+                    event for event in reversed(old_ledger.data["events"])
+                    if event["task_id"] == task_id and event["to_state"] == "failed"
+                )
+                new_ledger.transition(
+                    task_id,
+                    "failed",
+                    evidence=[f"superseded-event:{failure_event['event_hash']}"],
+                    reason=(
+                        "Unchanged terminal failure carried from the superseded immutable "
+                        f"plan: {failure_event['reason']}"
+                    ),
+                )
+                continue
+            if old_state != "completed":
+                continue
+            completion_event = next(
+                event for event in reversed(old_ledger.data["events"])
+                if event["task_id"] == task_id and event["to_state"] == "completed"
+            )
+            executor = completion_event["executor"]
+            if new_tasks[task_id]["external_side_effects"] == "approval_required":
+                working_event = next(
+                    event for event in reversed(old_ledger.data["events"])
+                    if event["task_id"] == task_id and event["to_state"] == "working"
+                )
+                new_ledger.transition(
+                    task_id,
+                    "approval_required",
+                    reason="Approval state carried from the superseded immutable plan.",
+                )
+                new_ledger.transition(
+                    task_id,
+                    "working",
+                    executor=executor,
+                    approval=working_event["approval"],
+                    reason="Unchanged completed task carried from the superseded plan.",
+                )
+            else:
+                new_ledger.transition(
+                    task_id,
+                    "working",
+                    executor=executor,
+                    reason="Unchanged completed task carried from the superseded plan.",
+                )
+            new_ledger.transition(
+                task_id,
+                "completed",
+                executor=executor,
+                output_hash=completion_event["output_hash"],
+                evidence=completion_event["evidence"],
+                verdict=completion_event["verdict"],
+                reason="Verified receipt carried from the superseded immutable plan.",
+            )
+
+
+@_single_writer
 def execute_agent_run(
     pipeline_dir: Path,
     project_id: str,
@@ -457,28 +530,28 @@ def execute_agent_run(
     *,
     approval_provider: Callable[[dict[str, Any], str], dict[str, Any] | None] | None = None,
     auto_fallback: bool = True,
+    recover_external: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Drive a routed request through native host workers, receipts, gates, and verification.
 
     ``host_executor`` is the platform boundary: Claude, Codex, or an API host must launch the
     isolated worker named by the task and return its executor/output/evidence receipt. Independent
     tasks in a parallel-safe wave are launched concurrently. The dispatcher never impersonates a
-    model worker and never fabricates owner approval.
+    model worker and never fabricates owner approval. After an interrupted external action
+    only a read-only recover_external lookup of the original host result may resolve it.
     """
     run_root = _agent_run_root(pipeline_dir, project_id, request_id)
-    request_path = run_root / "request.json"
-    if not request_path.is_file():
-        raise OrchestratorError(f"Agent request is missing: {request_path}")
-    request = json.loads(request_path.read_text(encoding="utf-8"))
-
     max_replans = 16
     for _ in range(max_replans):
         plan_hash = _active_plan_hash(run_root)
         plan = _load_agent_plan(run_root, plan_hash)
+        request = _load_agent_request(run_root, plan)
         if plan["routing_status"] != "ready":
             return _agent_state_from_root(run_root)
         ledger_path = run_root / "ledgers" / f"{plan_hash}.json"
         ledger = TaskLedger.load(ledger_path, plan)
+        if _pending_dispatches(run_root, ledger) and recover_external is None:
+            return _agent_state_from_root(run_root)
         tasks = {task["task_id"]: task for task in plan["tasks"]}
         replanned = False
 
@@ -499,21 +572,38 @@ def execute_agent_run(
                     )
 
                 approval: dict[str, Any] | None = None
-                if task["external_side_effects"] == "approval_required" and state != "input_required":
+                if task["external_side_effects"] == "approval_required":
+                    # Verify the actual material before asking the owner to sign it.
+                    for receipt in ledger._dependency_receipts(task):
+                        _load_agent_output(run_root, tasks[receipt["task_id"]], receipt["output_hash"], ledger)
                     if state == "submitted":
                         ledger.transition(
                             task_id,
                             "approval_required",
                             reason="The exact planned action requires verified owner approval.",
                         )
-                    expected_hash = ledger.expected_approval_hash(task_id)
-                    if approval_provider is None:
-                        owner_waiting = True
-                        continue
-                    approval = approval_provider(copy.deepcopy(task), expected_hash)
-                    if approval is None:
-                        owner_waiting = True
-                        continue
+                    marker = _dispatch_marker(run_root, ledger, task)
+                    if marker.exists():
+                        try:
+                            intent = json.loads(marker.read_text(encoding="utf-8"))
+                        except (OSError, ValueError) as exc:
+                            raise OrchestratorError(f"Unreadable dispatch record: {marker}") from exc
+                        if (not isinstance(intent, dict) or intent.get("plan_hash") != plan_hash
+                                or intent.get("task_id") != task_id
+                                or intent.get("idempotency_key") != task["idempotency_key"]):
+                            raise OrchestratorError(f"Dispatch record mismatch: {marker}")
+                        approval = intent.get("approval")
+                    elif state != "input_required":
+                        if approval_provider is not None:
+                            approval = approval_provider(
+                                copy.deepcopy(task), ledger.expected_approval_hash(task_id)
+                            )
+                        if approval is None:
+                            owner_waiting = True
+                            continue
+                    # A worker may incur costs before it returns its executor receipt.
+                    # Check the exact approval now, including on input resumes.
+                    approval = ledger.preflight_approval(task_id, approval)
 
                 if task["phase"] == "owner_gate":
                     if approval is None:
@@ -530,6 +620,7 @@ def execute_agent_run(
                         "working",
                         executor=owner_executor,
                         approval=approval,
+                        save=False,
                         reason="The host returned a verified owner identity and exact action hash.",
                     )
                     exact_hash = ledger.expected_approval_hash(task_id)
@@ -563,7 +654,7 @@ def execute_agent_run(
                 report = ledger.completion_report()
                 if report["fallback_required"]:
                     if auto_fallback:
-                        activate_agent_fallback(
+                        _activate_agent_fallback(
                             pipeline_dir,
                             project_id,
                             request_id,
@@ -577,7 +668,7 @@ def execute_agent_run(
                 continue
 
             def invoke(item: tuple[dict[str, Any], dict[str, Any] | None]) -> tuple[str, Any]:
-                task, _ = item
+                task, approved = item
                 ancestor_ids: set[str] = set()
                 pending = list(task["depends_on"])
                 while pending:
@@ -598,9 +689,7 @@ def execute_agent_run(
                     )
                     if completion_event is not None:
                         ancestor_outputs[dependency_id] = _load_agent_output(
-                            run_root,
-                            dependency_id,
-                            completion_event["output_hash"],
+                            run_root, tasks[dependency_id], completion_event["output_hash"], ledger,
                         )
                 context = {
                     "request": copy.deepcopy(request),
@@ -608,6 +697,30 @@ def execute_agent_run(
                     "dependency_receipts": ledger._dependency_receipts(task),
                     "ancestor_outputs": ancestor_outputs,
                 }
+                if task["external_side_effects"] == "approval_required":
+                    # Persist intent before the host can incur costs. A transport error
+                    # is not evidence that the provider did nothing. Never blind-retry.
+                    marker = _dispatch_marker(run_root, ledger, task)
+                    callback = host_executor
+                    if marker.exists():
+                        if recover_external is None:
+                            raise OrchestratorError(f"Reconcile external task {task['task_id']!r}.")
+                        callback = recover_external
+                    else:
+                        _atomic_json(marker, {
+                            "task_id": task["task_id"], "idempotency_key": task["idempotency_key"],
+                            "plan_hash": plan_hash, "approval": approved,
+                        })
+                    context["dispatch_id"] = marker.stem
+                    try:
+                        result = callback(copy.deepcopy(task), context)
+                        _validate_host_result(result)
+                    except Exception as exc:
+                        raise OrchestratorError(
+                            f"Unconfirmed external task {task['task_id']!r}. Reconcile by "
+                            f"idempotency key {task['idempotency_key']} before continuing."
+                        ) from exc
+                    return task["task_id"], result
                 try:
                     result = host_executor(copy.deepcopy(task), context)
                     return (task["task_id"], result)
@@ -661,6 +774,7 @@ def execute_agent_run(
                         "working",
                         executor=executor,
                         approval=approvals[task_id],
+                        save=False,  # commit working and the received outcome together
                         reason="The native host returned an isolated executor receipt.",
                     )
                     status = result.get("status")
@@ -711,6 +825,10 @@ def execute_agent_run(
                             f"Host task {task_id!r} returned unsupported status {status!r}."
                         )
                 except AgentRuntimeError as exc:
+                    if task["external_side_effects"] == "approval_required":
+                        raise OrchestratorError(
+                            f"Invalid external receipt for {task_id!r}. Reconcile before continuing."
+                        ) from exc
                     current = ledger.state(task_id)
                     if current not in {"failed", "completed", "cancelled", "rejected"}:
                         ledger.transition(
@@ -721,7 +839,7 @@ def execute_agent_run(
 
             report = ledger.completion_report()
             if report["fallback_required"] and auto_fallback:
-                activate_agent_fallback(
+                _activate_agent_fallback(
                     pipeline_dir,
                     project_id,
                     request_id,
@@ -729,9 +847,7 @@ def execute_agent_run(
                 )
                 replanned = True
                 break
-            if report["status"] in {
-                "failed", "revision_required", "complete"
-            }:
+            if report["status"] in {"failed", "revision_required", "complete", "fallback_required"}:
                 return _agent_state_from_root(run_root)
             if any(state == "input_required" for state in report["states"].values()):
                 return _agent_state_from_root(run_root)
@@ -742,6 +858,11 @@ def execute_agent_run(
     raise OrchestratorError("Automatic agent execution exceeded the bounded fallback limit.")
 
 
+def _lineage_heads(states: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    superseded = {state["revision_of"] for state in states}
+    return [state for state in states if state["plan_hash"] not in superseded]
+
+
 def _require_agent_completion(
     pipeline_dir: Path,
     project_id: str,
@@ -750,15 +871,17 @@ def _require_agent_completion(
     require_initialized: bool = False,
 ) -> None:
     all_states = _project_agent_runs(pipeline_dir, project_id)
+    if any((s["completion"] or {}).get("pending_dispatches") for s in all_states):
+        raise OrchestratorError("Reconcile pending external actions before closing a checkpoint.")
     by_hash = {state["plan_hash"]: state for state in all_states}
 
     def ancestors(state: dict[str, Any]) -> set[str]:
         result: set[str] = set()
-        prior_hash = state["supersedes_plan_hash"]
+        prior_hash = state["revision_of"]
         while prior_hash is not None and prior_hash not in result:
             result.add(prior_hash)
             prior = by_hash.get(prior_hash)
-            prior_hash = prior["supersedes_plan_hash"] if prior is not None else None
+            prior_hash = prior["revision_of"] if prior is not None else None
         return result
 
     complete_states = [
@@ -782,9 +905,9 @@ def _require_agent_completion(
             + ", ".join(sorted(unresolved_negative))
         )
 
-    states = all_states
+    states = _lineage_heads(all_states)
     if request_id is not None:
-        matches = [state for state in states if state["request_id"] == request_id]
+        matches = [state for state in all_states if state["request_id"] == request_id]
         if len(matches) != 1:
             raise OrchestratorError(
                 f"Checkpoint references unknown or ambiguous agent request {request_id!r}."
@@ -829,15 +952,8 @@ def run_state(pipeline_dir: Path, project_id: str, pipeline_type: str) -> dict[s
             awaiting_human = stage
             break
     agent_runs = _project_agent_runs(pipeline_dir, project_id)
-    superseded_hashes = {
-        state["supersedes_plan_hash"]
-        for state in agent_runs
-        if state["supersedes_plan_hash"] is not None
-    }
-    lineage_heads = [
-        state for state in agent_runs if state["plan_hash"] not in superseded_hashes
-    ]
-    agents_complete = all(
+    lineage_heads = _lineage_heads(agent_runs)
+    agents_complete = (bool(lineage_heads) or not pipeline_type.startswith("zavod-")) and all(
         state["completion"] is not None
         and state["completion"]["status"] == "complete"
         for state in lineage_heads
@@ -852,6 +968,7 @@ def run_state(pipeline_dir: Path, project_id: str, pipeline_type: str) -> dict[s
     }
 
 
+@_single_writer
 def advance(
     pipeline_dir: Path,
     project_id: str,

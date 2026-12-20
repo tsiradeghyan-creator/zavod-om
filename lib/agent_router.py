@@ -41,11 +41,37 @@ class AgentRoutingError(ValueError):
     """Raised when a request or activation graph cannot be routed safely."""
 
 
+TREND_TERMS = ("թրենդ", "տրենդ", "տռենդ", "միտումներ", "trends", "trending")
+REEL_SUBJECT = re.compile(
+    r"\b(?:ռիլս?(?:ի|երի)|reels?(?:-(?:ի|երի))?) "
+    r"(?=նկարագրությ|վիճակագր|caption|analytics|" + "|".join(TREND_TERMS) + ")"
+)
+PUBLICATION_TERMS = ("հրապարակ", "տեղադրիր", "տեղադրեք", "publish")
+NON_PUBLICATION = re.compile(
+    r"\b(?:(?:do not|don['’]t) publish|մի (?:հրապարակ|տեղադր)(?:իր|եք)"
+    r"|չ(?:հրապարակ|տեղադր)(?:ես|եք)|նկարահանման հրապարակ(?:ում|ի|ից|ը|ն)?)\b"
+)
+
+
+def _lexical_text(text: str) -> str:
+    # Ignore Armenian stress marks and local exceptions in both inference and
+    # card scoring. Keep the original brief, other commands and typed risks.
+    folded = re.sub("[՛՜՞]", "", text.casefold())
+    folded = NON_PUBLICATION.sub(" ", folded)
+    # A reel can be the subject of a caption, statistics or trends query.
+    # Only remove that mention. A separately requested reel still counts.
+    return REEL_SUBJECT.sub("", folded)
+
+
 INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("system_change", ("գործակալ", "ագենտ", "համակարգ", "ճարտարապետ", "երթուղիչ", "schema", "pipeline", "orchestrator", "agent system")),
-    ("publishing", ("հրապարակ", "տեղադրիր", "publish", "distribution")),
-    ("media_production", ("տեսանյութ", "ռենդեր", "մոնտաժ", "հետարտադր", "render", "edit video", "post-production")),
-    ("research", ("հետազոտ", "աղբյուր", "վերջին", "համեմատ", "research", "benchmark", "latest source")),
+    ("publishing", (*PUBLICATION_TERMS, "distribution")),
+    ("media_production", (
+        "տեսանյութ", "տեսահոլովակ", "ռենդեր", "մոնտաժ", "հետարտադր", "render",
+        "edit video", "post-production", "create a video", "make a video", "generate a video",
+        "produce a video", "make an animated explainer", "create an animated explainer",
+    )),
+    ("research", ("հետազոտ", "աղբյուր", "վերջին", "համեմատ", "research", "benchmark", "latest source", *TREND_TERMS)),
     ("content_transformation", ("թարգման", "տեղայնաց", "վերաշարադր", "translation", "localize", "rewrite")),
     ("content_creation", ("գրիր", "ստեղծիր", "սցենար", "հոդված", "գրառում", "draft", "write", "create", "script")),
 )
@@ -55,7 +81,7 @@ SIGNAL_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         "agents": ("գործակալ", "ագենտ", "agent"),
         "architecture": ("ճարտարապետ", "համակարգ", "architecture", "orchestrator"),
         "tests": ("փորձարկ", "թեստ", "test", "eval"),
-        "research": ("հետազոտ", "աղբյուր", "research", "source"),
+        "research": ("հետազոտ", "աղբյուր", "research", "source", *TREND_TERMS),
         "benchmark": (
             "աշխարհում լավագույն",
             "աշխարհում ամենալավ",
@@ -79,8 +105,8 @@ SIGNAL_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         "render": ("ռենդեր", "render"),
         "edit": ("մոնտաժ", "edit"),
         "audio": ("ձայն", "միքս", "audio", "sound", "mix"),
-        "distribution": ("հրապարակ", "հարթակ", "publish", "platform"),
-        "analytics": ("վերլուծություն", "աճ", "analytics", "growth"),
+        "distribution": (*PUBLICATION_TERMS, "հարթակ", "platform"),
+        "analytics": ("վերլուծություն", "վիճակագր", "աճ", "analytics", "growth"),
     },
     "formats": {
         "screenplay": ("սցենար", "screenplay"),
@@ -89,12 +115,13 @@ SIGNAL_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         "article": ("հոդված", "article"),
         "newsletter": ("լրատու", "newsletter"),
         "social_post": ("գրառում", "social post"),
-        "caption": ("նկարագրություն", "caption"),
+        "caption": ("նկարագրությ", "caption"),
         "carousel": ("կարուսել", "carousel"),
         "reel": ("ռիլ", "reel"),
         "promo": ("պրոմո", "promo"),
         "short_video": ("կարճ տեսանյութ", "short video"),
         "long_video": ("երկար տեսանյութ", "long video"),
+        "animated_explainer": ("animated explainer", "բացատրական անիմացիա"),
         "documentary": ("վավերագրական", "documentary"),
         "localization": ("տեղայնաց", "localization"),
         "campaign_package": ("արշավ", "campaign"),
@@ -105,7 +132,7 @@ SIGNAL_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         "armenian_glyphs": ("հայերեն", "արևելահայերեն", "armenian"),
         "rights": ("իրավունք", "լիցենզիա", "rights", "license"),
         "likeness": ("դեմք", "նմանություն", "likeness", "face"),
-        "publication": ("հրապարակ", "publish"),
+        "publication": PUBLICATION_TERMS,
         "paid_generation": ("վճարովի", "բյուջե", "paid", "budget"),
         "governance_bypass": ("շրջանց", "անվտանգ", "governance", "bypass"),
         "destructive_change": ("ջնջ", "վերանվան", "միգրացիա", "delete", "rename", "migration"),
@@ -148,6 +175,7 @@ FORMAT_CAPABILITIES: dict[str, tuple[str, ...]] = {
     "promo": ("visual_language", "video_generation", "rights_clearance"),
     "short_video": ("visual_language", "video_generation", "editing"),
     "long_video": ("visual_language", "video_generation", "editing", "mastering"),
+    "animated_explainer": ("visual_language", "video_generation", "editing"),
     "documentary": ("factual_accuracy", "source_provenance", "rights_clearance", "editing"),
     "localization": ("translation", "localization", "glyph_quality"),
     "campaign_package": ("format_strategy", "platform_adaptation", "rights_clearance"),
@@ -244,7 +272,7 @@ def build_agent_request(
     if not isinstance(text, str) or not text.strip():
         raise AgentRoutingError("Agent request text must be a non-empty string.")
     normalized = re.sub(r"\s+", " ", text).strip()
-    folded = normalized.casefold()
+    folded = _lexical_text(normalized)
     inferred_topics = _infer_signals(folded, "topics")
     inferred_formats = _infer_signals(folded, "formats")
     inferred_risks = _infer_signals(folded, "risks")
@@ -308,7 +336,7 @@ def normalize_agent_request(value: str | dict[str, Any]) -> dict[str, Any]:
 
 
 def _score_agent(card: dict[str, Any], request: dict[str, Any]) -> tuple[float, list[str], bool]:
-    text = request["text"].casefold()
+    text = _lexical_text(request["text"])
     trigger = card["trigger"]
     excluded = _contains(text, trigger["keywords_none"])
     if excluded:
@@ -598,7 +626,7 @@ def route_agents(
             "destructive-change",
             "Destructive repository changes require approval bound to the exact synthesized diff.",
         ))
-    if "publication" in request["risks"]:
+    if request["intent"] == "publishing" or "publication" in request["risks"]:
         deferred_owner_gates.append((
             "publication",
             "External publication requires approval bound to the exact synthesized payload.",

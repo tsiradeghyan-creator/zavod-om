@@ -1,9 +1,17 @@
-.PHONY: setup install install-dev install-gpu test test-contracts lint clean preflight demo demo-list hyperframes-doctor hyperframes-warm
+.PHONY: setup install install-dev install-gpu test test-team test-contracts lint clean preflight demo demo-list hyperframes-doctor hyperframes-warm
 
 PYTHON := ./.venv/bin/python
 UV_PIP := uv pip install --python $(PYTHON)
 
 # ---- One-command setup ----
+
+# Bootstrap only the default interpreter. An explicit PYTHON stays in charge.
+ifeq ($(PYTHON),./.venv/bin/python)
+setup install install-dev install-gpu: | $(PYTHON)
+
+$(PYTHON):
+	uv venv .venv
+endif
 
 setup:
 	@echo "==> Installing Python dependencies..."
@@ -45,6 +53,9 @@ install-gpu:
 
 test:
 	uv run --with pytest pytest tests/ -v
+
+test-team:
+	$(PYTHON) -m pytest -q tests/agents tests/zavod
 
 test-contracts:
 	uv run --with pytest pytest tests/contracts/ -v

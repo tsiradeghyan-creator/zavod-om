@@ -7,6 +7,7 @@ manual comparison.
 """
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -16,14 +17,16 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-FOOTAGE = Path(
-    r"C:\Users\ishan\Documents\SocialMedia\IshanAIVideos\pipeline\2026-03-08\seg1_intro.mp4"
-)
-
-
-def _has_ffmpeg() -> bool:
-    import shutil
-    return shutil.which("ffmpeg") is not None
+def _comparison_clip(tmp: Path) -> Path:
+    """Use deterministic video and audio without any developer's local footage."""
+    footage = tmp / "comparison.mp4"
+    subprocess.run([
+        "ffmpeg", "-v", "error",
+        "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=2",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+        "-c:v", "libx264", "-c:a", "aac", str(footage),
+    ], check=True)
+    return footage
 
 
 def _get_duration(path: str) -> float:
@@ -42,10 +45,8 @@ def _get_file_size_mb(path: str) -> float:
 @pytest.fixture(scope="module")
 def comparison_outputs(tmp_path_factory):
     """Run compose handler twice: baseline and enhanced."""
-    if not FOOTAGE.exists():
-        pytest.skip("Test footage not available")
-    if not _has_ffmpeg():
-        pytest.skip("FFmpeg not available")
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        pytest.skip("FFmpeg and ffprobe required")
 
     from tools.video.video_compose import VideoCompose
     from tools.enhancement.face_enhance import FaceEnhance
@@ -53,6 +54,7 @@ def comparison_outputs(tmp_path_factory):
     from tools.audio.audio_enhance import AudioEnhance
 
     tmp = tmp_path_factory.mktemp("comparison")
+    footage = _comparison_clip(tmp)
     results = {}
 
     # Phase 1 baseline: just encode
@@ -60,7 +62,7 @@ def comparison_outputs(tmp_path_factory):
     baseline_path = str(tmp / "phase1_baseline.mp4")
     r = composer.execute({
         "operation": "encode",
-        "input_path": str(FOOTAGE),
+        "input_path": str(footage),
         "output_path": baseline_path,
         "codec": "libx264",
         "crf": 20,
@@ -69,7 +71,7 @@ def comparison_outputs(tmp_path_factory):
     results["baseline"] = baseline_path
 
     # Phase 2 enhanced: face -> color -> audio
-    current = str(FOOTAGE)
+    current = str(footage)
     enhancements = []
 
     face = FaceEnhance()

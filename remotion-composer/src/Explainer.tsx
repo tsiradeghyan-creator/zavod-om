@@ -270,19 +270,27 @@ interface Cut {
   cursorStartAt?: [number, number];
 }
 
-interface Overlay {
-  type: "section_title" | "stat_reveal" | "hero_title" | "provider_chip";
+type Overlay = {
   in_seconds: number;
   out_seconds: number;
-  text?: string;
-  subtitle?: string;
-  accentColor?: string;
-  position?: string;
-  // provider_chip
-  providers?: string[];
-  cycleSeconds?: number;
-  label?: string;
-}
+} & (
+  | {
+      type: "section_title";
+      text: string;
+      subtitle?: string;
+      accentColor?: string;
+      position?: React.ComponentProps<typeof SectionTitle>["position"];
+    }
+  | {
+      type: "stat_reveal";
+      text: string;
+      subtitle?: string;
+      accentColor?: string;
+      position?: React.ComponentProps<typeof StatReveal>["position"];
+    }
+  | { type: "hero_title"; text: string; subtitle?: string }
+  | ({ type: "provider_chip" } & React.ComponentProps<typeof ProviderChip>)
+);
 
 interface AudioLayer {
   src: string;
@@ -730,13 +738,39 @@ const SceneRenderer: React.FC<{ cut: Cut; theme: ThemeConfig }> = ({ cut, theme 
 // ---------------------------------------------------------------------------
 
 const OverlayRenderer: React.FC<{ overlay: Overlay }> = ({ overlay }) => {
+  // CLI props can come from untyped JSON. Refuse a blank title or a broken cycle.
+  if (overlay.type === "provider_chip") {
+    const { providers, cycleSeconds, position, accentColor, label } = overlay;
+    if (
+      !Array.isArray(providers) ||
+      providers.length === 0 ||
+      providers.some((p) => typeof p !== "string" || !p.trim())
+    ) {
+      throw new Error("provider_chip requires a non-empty list of provider names");
+    }
+    return (
+      <ProviderChip
+        providers={providers}
+        cycleSeconds={cycleSeconds}
+        position={position}
+        accentColor={accentColor}
+        label={label}
+      />
+    );
+  }
+  if (
+    (overlay.type === "section_title" || overlay.type === "stat_reveal" || overlay.type === "hero_title") &&
+    (typeof overlay.text !== "string" || !overlay.text.trim())
+  ) {
+    throw new Error(`${overlay.type} requires non-empty overlay text`);
+  }
   if (overlay.type === "section_title") {
     return (
       <SectionTitle
         title={overlay.text}
         subtitle={overlay.subtitle}
         accentColor={overlay.accentColor}
-        position={(overlay.position as any) || "top-left"}
+        position={overlay.position}
       />
     );
   }
@@ -746,23 +780,12 @@ const OverlayRenderer: React.FC<{ overlay: Overlay }> = ({ overlay }) => {
         stat={overlay.text}
         label={overlay.subtitle}
         accentColor={overlay.accentColor}
-        position={(overlay.position as any) || "bottom-right"}
+        position={overlay.position}
       />
     );
   }
   if (overlay.type === "hero_title") {
     return <HeroTitle title={overlay.text} subtitle={overlay.subtitle} />;
-  }
-  if (overlay.type === "provider_chip" && overlay.providers) {
-    return (
-      <ProviderChip
-        providers={overlay.providers as string[]}
-        cycleSeconds={overlay.cycleSeconds}
-        position={(overlay.position as any) || "bottom-right"}
-        accentColor={overlay.accentColor}
-        label={overlay.label}
-      />
-    );
   }
   return null;
 };

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -45,14 +46,36 @@ def _schema(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _validate_schema(instance: dict[str, Any], path: Path, label: str) -> None:
+def _validate_schema(
+    instance: dict[str, Any], path: Path, label: str, *, ref: str | None = None
+) -> None:
+    schema = _schema(path)
+    if ref is not None:
+        schema = {"$defs": schema["$defs"], "$ref": ref}
     try:
         jsonschema.Draft202012Validator(
-            _schema(path), format_checker=jsonschema.FormatChecker()
+            schema, format_checker=jsonschema.FormatChecker()
         ).validate(instance)
     except jsonschema.ValidationError as exc:
         where = ".".join(str(part) for part in exc.absolute_path) or "<root>"
         raise AgentRuntimeError(f"Invalid {label} at {where}: {exc.message}") from exc
+
+
+def _check_approval_binding(
+    task: dict[str, Any], approval: dict[str, Any], expected_hash: str
+) -> None:
+    task_id = task["task_id"]
+    if approval["gate_id"] != task["approval_gate"]:
+        raise AgentRuntimeError(f"Task {task_id!r} approval gate does not match the plan.")
+    if approval["action_hash"] != expected_hash:
+        raise AgentRuntimeError(f"Task {task_id!r} approval is stale or bound to another action.")
+    # Base jsonschema installs may silently skip the optional date-time format.
+    try:
+        approved_at = datetime.fromisoformat(approval["approved_at"].upper().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AgentRuntimeError(f"Task {task_id!r} has an invalid approval timestamp.") from exc
+    if approved_at.tzinfo is None:
+        raise AgentRuntimeError(f"Task {task_id!r} approval timestamp needs a time zone.")
 
 
 def _contract_path(relative_path: str) -> Path:
@@ -66,9 +89,11 @@ def _contract_path(relative_path: str) -> Path:
     return candidate
 
 
-def _verify_contract_files(task: dict[str, Any], executor_type: str) -> None:
+def _verify_contract_files(task: dict[str, Any], executor_type: str | None = None) -> None:
     snapshots = dict(task["instruction_hashes"])
-    if executor_type == "claude_subagent":
+    # The host only identifies the executor on return. Check every pinned adapter
+    # before a gated dispatch, then check the actual executor on its receipt.
+    if executor_type in {None, "claude_subagent"}:
         snapshots.update(task["platform_adapter_hashes"])
     for relative_path, expected_hash in snapshots.items():
         path = _contract_path(relative_path)
@@ -258,6 +283,12 @@ def validate_activation_plan(plan: dict[str, Any]) -> None:
     if len(gate_ids) != len(set(gate_ids)):
         raise AgentRuntimeError("Activation plan contains duplicate owner gates.")
     gate_by_id = {gate["gate_id"]: gate for gate in gates}
+    signals = plan["signals"]
+    if signals.get("intent") == "publishing" or "publication" in (signals.get("risks") or []):
+        if gate_by_id.get("publication", {}).get("binding_source") != "output_hash":
+            raise AgentRuntimeError(
+                "A publication plan requires owner approval bound to the final output hash."
+            )
     approval_tasks = [
         task for task in tasks if task["external_side_effects"] == "approval_required"
     ]
@@ -459,6 +490,27 @@ class TaskLedger:
             return str(event["output_hash"])
         raise AgentRuntimeError(f"Task {task_id!r} has no approval binding.")
 
+    def preflight_approval(
+        self, task_id: str, approval: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Check a gate before dispatch without recording a worker that has not run."""
+        current = self.state(task_id)
+        if current not in {"approval_required", "input_required"}:
+            raise AgentRuntimeError(f"Task {task_id!r} requires approval_required before working.")
+        if current == "input_required" and approval is None:
+            approval = self._last_approval(task_id)
+        if not isinstance(approval, dict) or not approval:
+            raise AgentRuntimeError(f"Task {task_id!r} requires an exact approval receipt.")
+        # Freeze the provider's flat receipt before handing control to a callback.
+        receipt = dict(approval)
+        _validate_schema(
+            receipt, LEDGER_SCHEMA, "approval receipt", ref="#/$defs/event/properties/approval"
+        )
+        task = self._tasks[task_id]
+        _check_approval_binding(task, receipt, self.expected_approval_hash(task_id))
+        _verify_contract_files(task)
+        return receipt
+
     def transition(
         self,
         task_id: str,
@@ -510,20 +562,7 @@ class TaskLedger:
                     f"Task {task_id!r} cannot start before dependencies finish: {unmet}"
                 )
             if task["external_side_effects"] == "approval_required":
-                if current not in {"approval_required", "input_required"}:
-                    raise AgentRuntimeError(
-                        f"Task {task_id!r} requires approval_required before working."
-                    )
-                if current == "input_required" and effective_approval is None:
-                    effective_approval = self._last_approval(task_id)
-                if not effective_approval:
-                    raise AgentRuntimeError(f"Task {task_id!r} requires an exact approval receipt.")
-                if effective_approval.get("gate_id") != task["approval_gate"]:
-                    raise AgentRuntimeError(f"Task {task_id!r} approval gate does not match the plan.")
-                if effective_approval.get("action_hash") != self.expected_approval_hash(task_id):
-                    raise AgentRuntimeError(
-                        f"Task {task_id!r} approval is stale or bound to another action."
-                    )
+                effective_approval = self.preflight_approval(task_id, approval)
             elif approval is not None:
                 raise AgentRuntimeError(
                     f"Task {task_id!r} cannot record an unplanned approval receipt."
@@ -737,10 +776,6 @@ class TaskLedger:
                         raise AgentRuntimeError(
                             f"Task {event['task_id']!r} started without its approval pause."
                         )
-                    if approval.get("gate_id") != task["approval_gate"]:
-                        raise AgentRuntimeError(
-                            f"Task {event['task_id']!r} approval gate does not match the plan."
-                        )
                     expected_action_hash = task["idempotency_key"]
                     if task["approval_binding"] == "dependency_output_hash":
                         if len(task["depends_on"]) != 1:
@@ -754,10 +789,7 @@ class TaskLedger:
                                 f"Task {event['task_id']!r} approval precedes its bound output."
                             )
                         expected_action_hash = dependency_receipt["output_hash"]
-                    if approval.get("action_hash") != expected_action_hash:
-                        raise AgentRuntimeError(
-                            f"Task {event['task_id']!r} approval is bound to another action."
-                        )
+                    _check_approval_binding(task, approval, expected_action_hash)
                 elif event["approval"] is not None:
                     raise AgentRuntimeError(
                         f"Task {event['task_id']!r} recorded an unplanned approval receipt."
@@ -836,6 +868,14 @@ class TaskLedger:
             and task["failure_policy"] == "fallback"
             and states[task_id] == "failed"
         )
+        # One reserve per plan. A failed mandatory check, simultaneous failures or a
+        # second primary failure cannot be resolved by inserting another replacement.
+        if fallback_required and (
+            fail_closed or len(fallback_required) > 1
+            or any(task["fallback_for_task"] for task in self._tasks.values())
+        ):
+            fail_closed = sorted(fail_closed + fallback_required)
+            fallback_required = []
         completed_verdicts = {
             event["task_id"]: event["verdict"]
             for event in self.data["events"]

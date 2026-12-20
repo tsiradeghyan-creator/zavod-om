@@ -46,7 +46,11 @@ def test_hyperframes_get_info_reports_runtime():
     }
 
 
-def test_hyperframes_retries_managed_browser_launch_failure(monkeypatch, tmp_path):
+@pytest.mark.parametrize("diagnostic", [
+    "Failed to launch the browser process",
+    "Chrome not found\nFailed to install chrome-headless-shell 158: All providers failed",
+])
+def test_hyperframes_retries_managed_browser_launch_failure(monkeypatch, tmp_path, diagnostic):
     """A broken managed browser may retry with local Chromium, not another engine."""
     import subprocess
     import tools.video.hyperframes_compose as hyperframes_module
@@ -59,8 +63,8 @@ def test_hyperframes_retries_managed_browser_launch_failure(monkeypatch, tmp_pat
             return subprocess.CompletedProcess(
                 args=args[0],
                 returncode=1,
-                stdout='{"ok":false,"error":"Failed to launch the browser process"}',
-                stderr="dyld[1]: Symbol not found",
+                stdout='{"ok":false}',
+                stderr=diagnostic,
             )
         return subprocess.CompletedProcess(
             args=args[0], returncode=0, stdout='{"ok":true}', stderr=""
@@ -219,6 +223,27 @@ def test_hyperframes_failed_browser_retry_preserves_machine_readable_provenance(
     assert provenance["browser_path"] == browser
     assert provenance["managed_returncode"] == 19
     assert "VideoToolbox" in provenance["managed_stderr_tail"]
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_hyperframes_browser_timeout_keeps_partial_output(monkeypatch, tmp_path, fallback):
+    import subprocess
+
+    def timeout(cmd, **kwargs):
+        if fallback and "env" not in kwargs:
+            return subprocess.CompletedProcess(
+                cmd, 1, "", "Chrome not found\nFailed to install chrome-headless-shell"
+            )
+        raise subprocess.TimeoutExpired(cmd, 1, output=b"starting", stderr=b"busy")
+
+    monkeypatch.delenv("HYPERFRAMES_BROWSER_PATH", raising=False)
+    monkeypatch.setattr(subprocess, "run", timeout)
+    monkeypatch.setattr(HyperFramesCompose, "_system_chromium_path", staticmethod(lambda: "/chromium"))
+    result = HyperFramesCompose()._run_hf(["render"], cwd=tmp_path, timeout=1, check=False)
+    assert result.returncode == 124
+    assert result.stdout == "starting"
+    assert result.stderr.startswith("busy\n[timeout after 1s]")
+    assert ("[openmontage-provenance]" in result.stderr) is fallback
 
 
 def test_hyperframes_layer2_skill_names_correct_package():
