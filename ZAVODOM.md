@@ -144,6 +144,14 @@ ledger, and writes review-only deltas. It never edits the curated authorial cano
 | Rights + local provenance | checkpoint-enforced at final export/publish | `lib/gatechain.py` + `lib/provenance.py` | unresolved rights/consent/disclosure, missing exact local payload, hash mismatch, uncovered final file, missing returned URL, invalid claimed C2PA-manifest file/hash |
 | Gate-chain | dispatcher | `lib/gatechain.py` | runs the right gates per stage |
 
+## Instagram and social drafts
+
+The [48-hour collector](docs/instagram-performance.md) accepts Windsor.ai connector
+JSON and supports a read-only HTTP watcher on a persistent host. Keep metrics private.
+Run `python -m scripts.instagram_performance ideas` before selecting the next concept.
+The writer adapts the approved idea to the requested formats. The Eastern Armenian
+reviewer proposes changes while protecting quotations and the author's register.
+
 ## Self-improvement (Scout) — wake-safe
 `skills/meta/scout.md` + `lib/scout.py` + `library/known_capabilities.json` + `tools/com.zavodom.scout.plist`
 (launchd, runs healthcheck first). Weekly: web-scan → dedup → score → gated upgrade memo → (on approval)

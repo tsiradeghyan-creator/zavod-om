@@ -3,6 +3,14 @@
 Use this director only for `zavod-content`. Read `ZAVODOM.md`,
 `skills/zavod-craft/SKILL.md`, `idea-lab.md`, and `production-protocol.md` first.
 
+## Evidence before concept selection
+
+Read the private output of `python -m scripts.instagram_performance ideas` for this
+brand. If the worker has no shell, use the host's supplied output. For each of the
+last three verified results record its ID, a specific numeric signal and its effect
+on the choice in `performance_refs`. Below three results, use available baselines.
+See the [measurement contract](../../../docs/instagram-performance.md).
+
 ## Contract
 
 1. Convert the request into a schema-valid `content_spec`; never squeeze text into a video brief.

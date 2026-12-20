@@ -12,6 +12,12 @@ Package the finished deliverable for posting: caption, hashtags, metadata, sched
 2. Add posting note (window, first-hour action) and the per-platform AI-content label (TikTok C2PA).
 3. For multi-deliverable, order/number for the posting schedule.
 
+## After a confirmed Instagram publication
+
+Record the media ID in `publish_log.entries[].video_id` and the true publication
+timestamp. For an authorized private host, check [collection](../../../docs/instagram-performance.md)
+at publication plus 48 hours. Never start a measurement clock from a draft or export.
+
 ## Produces
 `publish_log`.
 

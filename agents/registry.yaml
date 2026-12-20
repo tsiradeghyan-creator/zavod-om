@@ -223,6 +223,7 @@ agents:
       - skills/zavod-craft/brand-voice.md
       - skills/zavod-craft/voice-extractor.md
       - skills/pipelines/zavod/content-script-director.md
+      - .agents/skills/zavod-hy-check/SKILL.md
     input_artifacts: [creative_identity, authorial_voice_profile, script]
     output_artifact: authorial_voice_report
     allowed_tools: [artifact_read, corpus_read]
@@ -237,7 +238,7 @@ agents:
     failure_policy: fail_closed
     fallback_agent: null
     budget: {max_turns: 12, max_seconds: 900}
-    prompt_version: "1.0"
+    prompt_version: "1.1"
     positive_examples:
       - Գրիր Մաղակյանի հայկական սցենարային ձեռագրով երկխոսություն
       - Check this scene against the pinned authorial profile
@@ -283,6 +284,8 @@ agents:
       - skills/pipelines/zavod/content-script-director.md
       - skills/pipelines/zavod/script-director.md
       - skills/zavod-craft/style-profile.md
+      - .agents/skills/zavod-social/SKILL.md
+      - .agents/skills/zavod-hy-check/SKILL.md
     input_artifacts: [content_spec, research_packet, story_architecture, authorial_voice_report]
     output_artifact: script_candidate
     allowed_tools: [artifact_read]
@@ -297,7 +300,7 @@ agents:
     failure_policy: fallback
     fallback_agent: resilience-generalist
     budget: {max_turns: 20, max_seconds: 1500}
-    prompt_version: "1.0"
+    prompt_version: "1.1"
     positive_examples:
       - Գրիր ամբողջական սցենարի երեք իրապես տարբեր տարբերակ
       - Draft the article from the approved research packet
@@ -583,6 +586,8 @@ agents:
       - skills/zavod-craft/playbook.md
       - skills/zavod-craft/growth-analytics.md
       - skills/pipelines/zavod/content-publish-director.md
+      - .agents/skills/zavod-social/SKILL.md
+      - .agents/skills/zavod-analytics/SKILL.md
     input_artifacts: [content_spec, content_quality_report, rights_manifest, render_report]
     output_artifact: distribution_plan
     allowed_tools: [artifact_read, analytics_read]
@@ -597,7 +602,7 @@ agents:
     failure_policy: fail_closed
     fallback_agent: null
     budget: {max_turns: 12, max_seconds: 900}
-    prompt_version: "1.0"
+    prompt_version: "1.1"
     positive_examples:
       - Պատրաստիր հրապարակման և չափման ծրագիրը բոլոր հարթակների համար
       - Publish only after the exact final payload is approved
@@ -713,6 +718,8 @@ agents:
       - skills/pipelines/zavod/content-script-director.md
       - skills/zavod-craft/director-craft.md
       - skills/zavod-craft/post-production.md
+      - .agents/skills/zavod-social/SKILL.md
+      - .agents/skills/zavod-hy-check/SKILL.md
     input_artifacts: []
     output_artifact: fallback_contribution
     allowed_tools:
@@ -734,7 +741,7 @@ agents:
     failure_policy: fail_closed
     fallback_agent: null
     budget: {max_turns: 16, max_seconds: 1800}
-    prompt_version: "1.0"
+    prompt_version: "1.1"
     positive_examples:
       - Շարունակի՛ր նույն մուտքով միայն այն բանից հետո, երբ հիմնական ստեղծագործական գործակալը ձախողվել է
       - Retry the exact bounded task after the allowlisted primary agent fails

@@ -295,11 +295,11 @@ Load via `styles/playbook_loader.py`: `load_playbook("clean-professional")`
 
 ## Installed Agent Skills (Layer 3)
 
-All agent skills live in `.agents/skills/` and are managed via `npx skills add`.
-Claude Code accesses them via symlinks in `.claude/skills/`.
+Project-owned ZavodOM guides are versioned under `.agents/skills/` and bound to roles in `agents/registry.yaml`. They require no external skill installation. Third-party skills can be managed via `npx skills add`.
 
 | Category | Installed Skills | Source |
 |----------|-----------------|--------|
+| **ZavodOM editorial** | [`zavod-social`](../.agents/skills/zavod-social/SKILL.md), [`zavod-hy-check`](../.agents/skills/zavod-hy-check/SKILL.md), [`zavod-analytics`](../.agents/skills/zavod-analytics/SKILL.md) | Project guides for social drafts, Eastern Armenian review and verified 48-hour results |
 | **Video Composition** | `remotion-best-practices`, `remotion`, `hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `website-to-hyperframes` | `remotion-dev/skills`, `digitalsamba/claude-code-video-toolkit`, `heygen-com/hyperframes` |
 | **Video Processing** | `ffmpeg`, `video_toolkit` | `digitalsamba/claude-code-video-toolkit` |
 | **TTS & Audio** | `text-to-speech`, `speech-to-text`, `music`, `sound-effects`, `elevenlabs`, `agents`, `setup-api-key` | `elevenlabs/skills`, `digitalsamba/claude-code-video-toolkit` |
