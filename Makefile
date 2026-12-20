@@ -1,4 +1,4 @@
-.PHONY: setup install install-dev install-gpu test test-contracts lint clean preflight demo demo-list hyperframes-doctor hyperframes-warm
+.PHONY: setup install install-dev install-gpu test test-team test-contracts lint clean preflight demo demo-list hyperframes-doctor hyperframes-warm
 
 PYTHON := ./.venv/bin/python
 UV_PIP := uv pip install --python $(PYTHON)
@@ -45,6 +45,9 @@ install-gpu:
 
 test:
 	uv run --with pytest pytest tests/ -v
+
+test-team:
+	$(PYTHON) -m pytest -q tests/agents tests/zavod
 
 test-contracts:
 	uv run --with pytest pytest tests/contracts/ -v

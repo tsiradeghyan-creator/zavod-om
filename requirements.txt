@@ -6,3 +6,4 @@ python-dotenv>=1.0
 Pillow>=10.0
 numpy>=2.2
 requests>=2.31
+filelock>=3.20.3

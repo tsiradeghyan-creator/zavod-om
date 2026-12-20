@@ -531,29 +531,50 @@ def _enforce_zavod_gates(checkpoint: dict[str, Any]) -> None:
                     f"Gate block at stage {stage!r} ({ptype}): render_report declares {len(outputs)} "
                     "output(s) but no continuity_reports — every rendered output must be continuity-checked."
                 )
-            # Coverage, not just presence (round-6 #2, audit №7): N outputs with one report
-            # closed with N-1 clips never checked. Every output must have a report matching
-            # its clip basename — the name the documented builder writes.
-            covered = {str(r.get("clip")) for r in reports_list if isinstance(r, dict)}
-            uncovered = sorted(
-                {os.path.basename(str(o.get("path") or "")) for o in outputs if isinstance(o, dict)}
-                - covered
-            )
+            # The builder writes a basename. When several cuts share one, use the
+            # declared output paths as clip IDs so each cut needs its own review.
+            from collections import Counter
+            paths = [output["path"] for output in outputs]
+            if len({os.path.normpath(path) for path in paths}) != len(paths):
+                raise CheckpointValidationError(
+                    f"Gate block at stage {stage!r} ({ptype}): duplicate output paths "
+                    "cannot establish distinct continuity coverage."
+                )
+            counts = Counter(os.path.basename(path) for path in paths)
+            covered = {report["clip"] for report in reports_list}
+            uncovered = [
+                path for path in paths
+                if path not in covered and (
+                    counts[os.path.basename(path)] > 1 or os.path.basename(path) not in covered
+                )
+            ]
             if uncovered:
                 raise CheckpointValidationError(
                     f"Gate block at stage {stage!r} ({ptype}): output(s) {uncovered} have no "
-                    "continuity report — every rendered output must be continuity-checked by clip name."
+                    "continuity report — use the exact output path as clip when basenames repeat."
                 )
         reports = _continuity_reports(artifacts)
         if reports:
             result = run_compose_gates(reports)
     elif stage == "publish":
         publish_log = artifacts.get("publish_log") or {}
-        final_entries = [
-            entry for entry in publish_log.get("entries") or []
-            if isinstance(entry, dict) and entry.get("status") in {"published", "exported"}
-        ]
-        if final_entries:
+        entries = publish_log.get("entries") or []
+        if checkpoint["status"] == "completed" and not entries:
+            raise CheckpointValidationError(
+                f"Gate block at stage {stage!r} ({ptype}): completed publish_log needs at least one entry."
+            )
+        for entry in entries:
+            if entry["status"] == "failed" and checkpoint["status"] == "completed":
+                raise CheckpointValidationError(
+                    f"Gate block at stage {stage!r} ({ptype}): publish_log contains a failed "
+                    f"destination {entry['platform']!r}."
+                )
+            if entry["status"] in {"draft", "pending_review"} and entry.get("visibility") == "public":
+                raise CheckpointValidationError(
+                    f"Gate block at stage {stage!r} ({ptype}): publish_log drafts and entries "
+                    "pending review cannot be public."
+                )
+        if any(entry["status"] in {"published", "exported"} for entry in entries):
             rights_manifest = artifacts.get("rights_manifest")
             if not isinstance(rights_manifest, dict):
                 raise CheckpointValidationError(

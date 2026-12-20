@@ -12,6 +12,13 @@ layer—not a global palette, logo, or visual-style requirement.
 ./.venv/bin/python lib/healthcheck.py     # GREEN/RED signal (corpus, gates, manifests, render)
 ```
 
+For an existing project, check the [team status and recovery guide](docs/production-team.md).
+Use the project's locked pipeline and its original project folder.
+
+```bash
+./.venv/bin/python -m scripts.team_status episode-01 --pipeline zavod-reel
+```
+
 Then ask the owner before any production work:
 
 ```text

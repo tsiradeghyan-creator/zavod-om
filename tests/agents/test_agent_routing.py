@@ -4,6 +4,7 @@ import pytest
 
 from lib.agent_registry import AgentRegistry, file_hash
 from lib.agent_router import build_agent_request, route_agents
+from lib.agent_runtime import AgentRuntimeError, validate_activation_plan
 
 from .conftest import plan_for, task_for
 
@@ -121,12 +122,14 @@ def test_high_risk_signals_force_the_mandatory_specialist(
     assert task_for(plan, agent_id=agent_id)["failure_policy"] == "fail_closed"
 
 
-def test_publication_trigger_carries_exact_owner_gate(registry: AgentRegistry) -> None:
-    plan = plan_for(
-        registry,
-        "Հրապարակիր արդեն հաստատված նյութը։",
-        request_id="publication-gate",
-    )
+@pytest.mark.parametrize("text", [
+    "Հրապարակիր արդեն հաստատված նյութը։",
+    "Տեղադրիր գրառումը Instagram-ում։",
+    "Do not publish the draft. Publish the final version.",
+])
+def test_publication_trigger_carries_exact_owner_gate(registry: AgentRegistry, text: str) -> None:
+    plan = plan_for(registry, text, request_id="publication-gate")
+    assert "publication" in plan["signals"]["risks"]
     distribution = task_for(plan, agent_id="distribution-growth")
     owner_gate = task_for(plan, phase="owner_gate")
     synthesis = task_for(plan, phase="synthesize")
@@ -141,6 +144,43 @@ def test_publication_trigger_carries_exact_owner_gate(registry: AgentRegistry) -
     assert all(gate["action_hash_required"] is True for gate in plan["owner_gates"])
     assert plan["owner_gates"][0]["binding_task_id"] == synthesis["task_id"]
     assert plan["owner_gates"][0]["binding_source"] == "output_hash"
+
+
+def test_typed_publication_requires_owner_gate_even_without_keywords(registry: AgentRegistry) -> None:
+    request = build_agent_request("Distribute the final file.", intent="publishing")
+    assert request["risks"] == []
+    plan = route_agents(request, registry=registry)
+    assert {"rights-provenance", "distribution-growth"} <= selected_ids(plan)
+    gate = task_for(plan, phase="owner_gate")
+    assert gate["approval_gate"] == "publication"
+    assert gate["depends_on"] == [task_for(plan, phase="synthesize")["task_id"]]
+    assert task_for(plan, phase="verify")["depends_on"] == [gate["task_id"]]
+
+
+@pytest.mark.parametrize("signals", [{"intent": "publishing"}, {"risks": ["publication"]}])
+def test_ungated_publication_plan_cannot_replay(registry: AgentRegistry, signals: dict) -> None:
+    plan = plan_for(registry, "Prepare a draft.", request_id="missing-gate")
+    assert plan["owner_gates"] == []
+    plan["signals"].update(signals)
+    with pytest.raises(AgentRuntimeError, match="publication"):
+        validate_activation_plan(plan)
+
+
+@pytest.mark.parametrize("text", [
+    "Գրիր գրառում, բայց մի՛ հրապարակիր։",
+    "Գրիր գրառում, բայց մի տեղադրիր։",
+    "Write a caption. Do not publish.",
+])
+def test_draft_instruction_is_not_a_publication_request(registry: AgentRegistry, text: str) -> None:
+    request = build_agent_request(text)
+    assert request["text"] == text
+    assert request["intent"] == "content_creation"
+    assert "publication" not in request["risks"]
+    assert route_agents(request, registry=registry)["owner_gates"] == []
+
+    # Negation must never erase an explicitly declared risk.
+    plan = plan_for(registry, text, request_id="explicit-risk", risks=["publication"])
+    assert task_for(plan, phase="owner_gate")["approval_gate"] == "publication"
 
 
 def test_unknown_capability_blocks_instead_of_guessing(registry: AgentRegistry) -> None:
@@ -238,3 +278,19 @@ def test_fallback_only_agent_is_never_proactively_routed(registry: AgentRegistry
         plan = plan_for(registry, text, request_id=f"no-proactive-fallback-{index}")
         assert "resilience-generalist" not in selected_ids(plan)
         assert all(task["agent_id"] != "resilience-generalist" for task in plan["tasks"])
+
+
+@pytest.mark.parametrize("text", [
+    "Ստեղծիր հայերեն տեսահոլովակ։", "Create a video.", "Make an animated explainer.",
+])
+def test_video_request_reaches_production_and_approval(registry, text):
+    plan = route_agents(text, registry=registry)
+    assert plan["routing_status"] == "ready"
+    assert {"visual-director", "media-producer"} <= selected_ids(plan)
+    assert task_for(plan, agent_id="media-producer")["approval_gate"] == "cost-or-runtime-change"
+
+
+def test_video_script_only_does_not_dispatch_media(registry):
+    plan = route_agents("Գրիր միայն սցենար տեսահոլովակի համար։", registry=registry)
+    assert "scriptwriter" in selected_ids(plan)
+    assert "media-producer" not in selected_ids(plan)
