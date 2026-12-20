@@ -112,3 +112,6 @@ pipeline/
 !.env.example
 *.key
 *.pem
+
+# Per-account post metrics and draft decisions are private local state.
+library/performance/

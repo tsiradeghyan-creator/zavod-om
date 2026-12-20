@@ -4,6 +4,14 @@ The growth analyst + community ops station. Posting mechanics live in `playbook.
 file closes the LOOP — turning numbers into next week's content and feeding decisions back
 upstream to story and producing. Without this station the zavod ships blind.
 
+## Instagram evidence for the next idea
+
+Use the [private collector](../../docs/instagram-performance.md) and
+[Zavod Analytics](../../.agents/skills/zavod-analytics/SKILL.md) before suggesting
+the next experiment. Use [Zavod Social](../../.agents/skills/zavod-social/SKILL.md)
+for channel drafts. Verify the measurement time and never substitute late totals for
+missing 48-hour evidence. An experiment proposal does not authorize publication.
+
 ## Live-data layer (our doctrine, their real-time numbers)
 
 Static rules go stale; specialized tools have the live API data we don't. **We own the

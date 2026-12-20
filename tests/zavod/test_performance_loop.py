@@ -1,6 +1,7 @@
 """Performance loop (2026-07-07 strategy audit №9): publish+48h results become a
 STRUCTURAL input to the next concept decision, not a "we learned" sentence."""
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,11 @@ from tests.zavod.test_redteam_hardening import _concept, _log  # noqa: E402
 
 
 def _brief(pid, published_at):
-    return {"version": "1.0", "performance_id": pid, "project_id": "p",
+    try:
+        measured = (datetime.fromisoformat(published_at.replace("Z", "+00:00")) + timedelta(hours=48)).isoformat()
+    except ValueError:
+        measured = "2026-07-03T10:00:00Z"  # isolate invalid published_at in its negative test
+    return {"version": "1.0", "measured_at": measured, "performance_id": pid, "project_id": "p",
             "published_at": published_at, "platform": "instagram", "format": "reel",
             "metrics_48h": {"views": 100, "saves": 5},
             "verdict": {"keep_hook_type": True, "repeat_topic": False}}
@@ -77,7 +82,6 @@ def test_rule_dormant_below_three_briefs(monkeypatch, tmp_path):
 
 
 # ── Round 7.1 (2026-07-08 re-audit №9/№10) ──────────────────────────────────────────
-from lib.performance_loop import _parse_dt  # noqa: E402
 
 
 def test_save_rejects_unparseable_timestamp(monkeypatch, tmp_path):

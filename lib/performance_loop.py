@@ -16,95 +16,127 @@ teaches the system what WORKS in the market. Two pieces:
 from __future__ import annotations
 
 import json
+import math
 import os
-from datetime import datetime
+import re
+import tempfile
+import warnings
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+from dotenv import dotenv_values
+from filelock import FileLock
+from jsonschema import ValidationError
 
 from schemas.artifacts import validate_artifact
 
 _DEFAULT_DIR = Path(__file__).resolve().parent.parent / "library" / "performance"
 REQUIRED_REFS = 3
+MIN_AGE = timedelta(hours=48)
+MAX_AGE = timedelta(hours=49)
+
+
+def _config(key: str) -> str | None:
+    # Workers and the collector must see the same account and performance directory.
+    return os.environ.get(key) or dotenv_values(_DEFAULT_DIR.parents[1] / ".env").get(key)
 
 
 def performance_dir() -> Path:
-    override = os.environ.get("ZAVOD_PERFORMANCE_DIR")
-    return Path(override) if override else _DEFAULT_DIR
+    override = _config("ZAVOD_PERFORMANCE_DIR")
+    return Path(override).expanduser().resolve() if override else _DEFAULT_DIR
 
 
-def _parse_dt(raw: Any) -> datetime:
-    """Parse an ISO-8601 timestamp. Raises ValueError on anything else.
+def check_account(account: str | None = None) -> None:
+    """Use one private directory per brand, including during concept validation."""
+    configured = _config("WINDSOR_INSTAGRAM_ACCOUNT_ID")
+    accounts = {v for v in (configured, account) if v}
+    for path in performance_dir().glob("ig_*_*.json"):
+        _, owner, post = path.stem.split("_", 2)
+        if owner.isdigit() and post.isdigit():
+            accounts.add(owner)
+    if len(accounts) > 1:
+        raise ValueError("Instagram account mismatch. Use a separate ZAVOD_PERFORMANCE_DIR per brand.")
 
-    Round-7.1 (re-audit №10): the schema only described ``published_at`` as "ISO-8601" in
-    prose — ``jsonschema.validate`` never enforces ``format`` without an explicit
-    FormatChecker, so any string passed. Sorting was then lexicographic on that unchecked
-    string, so a timezone offset or an unpadded date could silently reorder "latest 3" and
-    couple a concept decision to the wrong results. Every timestamp is now actually parsed;
-    naive timestamps are treated as UTC so mixed naive/aware brief histories still compare.
-    """
-    s = str(raw or "").strip()
-    if s.endswith("Z"):
-        s = s[:-1] + "+00:00"
-    dt = datetime.fromisoformat(s)  # raises ValueError on anything non-ISO-8601
-    return dt
+
+def parse_instant(raw: Any) -> datetime:
+    """Normalize an unambiguous publication or observation instant to UTC."""
+    dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        raise ValueError("missing time zone")
+    return dt.astimezone(timezone.utc)
+
+
+def _validate_brief(brief: dict[str, Any]) -> datetime:
+    validate_artifact("performance_brief", brief)
+    if brief.get("source") == "windsor.ai" and not re.fullmatch(
+        r"ig_[0-9]{1,40}_[0-9]{1,40}", brief["performance_id"]
+    ):
+        raise ValueError("Windsor observations need an account and media id")
+    try:
+        published = parse_instant(brief["published_at"])
+        measured = parse_instant(brief["measured_at"])
+    except ValueError as exc:
+        raise ValueError("Unparseable ISO-8601 timestamp or missing timezone") from exc
+    if any(isinstance(v, float) and not math.isfinite(v) for v in brief["metrics_48h"].values()):
+        raise ValueError("Non-finite metric")
+    if measured > datetime.now(timezone.utc):
+        raise ValueError("Measurement is in the future")
+    if not MIN_AGE <= measured - published <= MAX_AGE:
+        raise ValueError("Require a measurement 48 to 49 hours after publication")
+    return published
 
 
 def save_performance_brief(brief: dict[str, Any]) -> Path:
-    """Persist one schema-valid performance brief. Duplicate ids are a rewrite — refused."""
-    validate_artifact("performance_brief", brief)
-    try:
-        _parse_dt(brief.get("published_at"))
-    except ValueError as exc:
-        raise ValueError(
-            f"performance brief {brief.get('performance_id')!r}: published_at "
-            f"{brief.get('published_at')!r} is not a parseable ISO-8601 timestamp — "
-            f"sorting 'latest 3' depends on it. ({exc})"
-        ) from exc
+    """Validate, then atomically append a private record even with concurrent collectors."""
+    _validate_brief(brief)
     pdir = performance_dir()
-    pdir.mkdir(parents=True, exist_ok=True)
+    pdir.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = pdir / f"{brief['performance_id']}.json"
-    if path.exists():
-        raise ValueError(
-            f"performance brief {brief['performance_id']!r} already exists — "
-            "history is append-only; use a new performance_id."
-        )
-    tmp = path.with_suffix(".json.tmp")
-    with open(tmp, "w") as f:
-        json.dump(brief, f, indent=1, ensure_ascii=False)
-    os.replace(tmp, path)
+    with FileLock(pdir / ".write.lock", timeout=10):
+        if path.exists():
+            raise DuplicateBriefError(f"{path.name} already exists, history is append-only")
+        if brief.get("source") == "windsor.ai":
+            check_account(brief["performance_id"].split("_")[1])
+        tmp = tempfile.NamedTemporaryFile(dir=pdir, mode="w", encoding="utf-8", delete=False)
+        try:
+            with tmp:
+                json.dump(brief, tmp, indent=1, ensure_ascii=False, allow_nan=False)
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
     return path
 
 
-def latest_performance_ids(n: int = REQUIRED_REFS) -> list[str]:
-    """The n most recently published performance ids, ordered by PARSED timestamp.
+class DuplicateBriefError(ValueError):
+    """An observation is already recorded under this identifier."""
 
-    A brief on disk with an unparseable published_at is a corrupted/hand-edited record —
-    it is surfaced by raising, not silently skipped (silently dropping it would let a bad
-    file quietly fall out of "latest 3" consideration, the same failure mode this closes).
-    """
-    pdir = performance_dir()
-    if not pdir.exists():
-        return []
+
+def latest_performance_briefs(n: int = REQUIRED_REFS) -> list[dict[str, Any]]:
+    """Validate persisted records too. Never promote an undated legacy snapshot."""
+    check_account()
     briefs = []
-    for p in pdir.glob("*.json"):
+    for p in performance_dir().glob("*.json"):
         try:
-            b = json.load(open(p))
-        except Exception:
-            continue
-        pid = str(b.get("performance_id") or "")
-        if not pid:
-            continue
-        try:
-            dt = _parse_dt(b.get("published_at"))
-        except ValueError as exc:
-            raise ValueError(
-                f"performance brief {p.name} has an unparseable published_at "
-                f"{b.get('published_at')!r} — fix or remove it before the loop can order "
-                f"'latest {n}' correctly. ({exc})"
-            ) from exc
-        briefs.append((dt, pid))
+            b = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(b, dict):
+                raise ValueError("expected an object")
+            if "measured_at" not in b:
+                parse_instant(b.get("published_at"))
+                warnings.warn(f"{p.name}: missing measured_at, excluded from concept decisions")
+                continue
+            published = _validate_brief(b)
+            if p.stem != b["performance_id"]:
+                raise ValueError("filename does not match performance_id")
+        except (ValueError, ValidationError) as exc:
+            raise ValueError(f"{p.name}: invalid brief or unparseable timestamp") from exc
+        briefs.append((published, p.stem, b))
     briefs.sort(reverse=True)
-    return [pid for _, pid in briefs[:n]]
+    return [b for _, _, b in briefs[:n]]
+
+
+def latest_performance_ids(n: int = REQUIRED_REFS) -> list[str]:
+    return [b["performance_id"] for b in latest_performance_briefs(n)]
 
 
 def concept_refs_violation(decision: dict[str, Any]) -> str | None:
@@ -142,6 +174,8 @@ def concept_refs_violation(decision: dict[str, Any]) -> str | None:
         )
     for pid in latest:
         r = by_id[pid]
+        if not str(r.get("used_for") or "").strip():
+            return f"concept_selection {did!r}: performance_refs entry for {pid!r} has no used_for"
         if not str(r.get("signal") or "").strip():
             return (
                 f"concept_selection {did!r}: performance_refs entry for {pid!r} (one of "

@@ -2,6 +2,8 @@
 
 Read the locked `content_spec`, `creative_identity`, and selected brief. Then read only the craft files needed for the requested format. For strict Maghakian work, read `style-profile.md`, `corpus-notes.md`, `voice-extractor.md`, and `serial-structure.md`.
 
+For social deliverables, apply [Zavod Social](../../../.agents/skills/zavod-social/SKILL.md) to the requested formats before drafting. Review Eastern Armenian copy with [Zavod Armenian review](../../../.agents/skills/zavod-hy-check/SKILL.md) before locking a candidate. Return editorial findings to the writer for revision. Preserve the original and all existing gates.
+
 ## Drafting sequence
 
 1. Build structure before prose: outline, scene grid, argument map, or channel sequence.

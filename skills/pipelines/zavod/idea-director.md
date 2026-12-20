@@ -8,6 +8,14 @@ and (for promo) the real source media to use.
 `idea-lab.md` (G1–G4 gates, route-weighted scoring), `serial-structure.md` (if part of a series),
 `research-accuracy-consultant.md` (canon/fact check).
 
+## Evidence before concept selection
+
+Read the private output of `python -m scripts.instagram_performance ideas` for this
+brand. If the worker has no shell, use the host's supplied output. For each of the
+last three verified results record its ID, a specific numeric signal and its effect
+on the choice in `performance_refs`. Below three results, use available baselines.
+See the [measurement contract](../../../docs/instagram-performance.md).
+
 ## Process
 1. Run idea-lab's gates; pick ONE segment + ONE hook (offer 3 hooks if unclear).
 2. For promo/real-subject work, name the exact real photo(s) the asset stage will edit.

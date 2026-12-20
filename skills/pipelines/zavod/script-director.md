@@ -9,8 +9,9 @@ Turn the `brief` into a `script` in the zavod's voice (the brain's taste lives h
 
 ## Process
 1. Read `style-profile.md` before writing any Armenian script. Match the target register.
-2. Write the script / on-screen copy. Keep hooks in the first beat.
-3. Tag every text element's language so downstream `text_policy.language` is correct.
+2. Write the script / on-screen copy. Keep hooks in the first beat. For carousels and Reels, apply [Zavod Social](../../../.agents/skills/zavod-social/SKILL.md).
+3. Review Eastern Armenian text with [Zavod Armenian review](../../../.agents/skills/zavod-hy-check/SKILL.md) before locking it.
+4. Tag every text element's language so downstream `text_policy.language` is correct.
 
 ## Produces
 `script` (canonical artifact).
