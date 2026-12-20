@@ -1136,71 +1136,62 @@ class HyperFramesCompose(BaseTool):
             resolved = shutil.which(cmd[0])
             if resolved:
                 cmd[0] = resolved
-        try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                cwd=str(cwd) if cwd else None,
-                check=False,
-            )
 
-            # HyperFrames prefers its managed chrome-headless-shell cache.
-            # A newly published browser can require OS symbols that are not
-            # present on an otherwise supported host (for example, a newer
-            # VideoToolbox symbol on macOS Monterey). In that narrow case,
-            # retry with an installed Chromium-compatible browser. Respect an
-            # explicitly configured HYPERFRAMES_BROWSER_PATH and never change
-            # render engines or bypass a genuine composition validation error.
-            if (
-                proc.returncode != 0
-                and not os.environ.get("HYPERFRAMES_BROWSER_PATH")
-                and self._is_browser_launch_failure(proc)
-            ):
-                browser_path = self._system_chromium_path()
-                if browser_path:
-                    retry_env = os.environ.copy()
-                    retry_env["HYPERFRAMES_BROWSER_PATH"] = browser_path
-                    log.warning(
-                        "Managed HyperFrames browser could not launch; retrying "
-                        "with system Chromium-compatible browser at %s",
-                        browser_path,
-                    )
-                    retry_proc = subprocess.run(
-                        cmd,
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout,
-                        cwd=str(cwd) if cwd else None,
-                        check=False,
-                        env=retry_env,
-                    )
-                    provenance = {
-                        "event": "hyperframes_browser_fallback",
-                        "browser_path": browser_path,
-                        "managed_returncode": proc.returncode,
-                        "managed_stdout_tail": str(proc.stdout or "")[-1000:],
-                        "managed_stderr_tail": str(proc.stderr or "")[-1000:],
-                    }
-                    proc = subprocess.CompletedProcess(
-                        args=retry_proc.args,
-                        returncode=retry_proc.returncode,
-                        stdout=retry_proc.stdout,
-                        stderr=(retry_proc.stderr or "")
-                        + "\n[openmontage-provenance]"
-                        + json.dumps(provenance, ensure_ascii=False, sort_keys=True),
-                    )
-            return proc
-        except subprocess.TimeoutExpired as e:
-            # Surface timeouts as a failed CompletedProcess so callers get a
-            # uniform shape. The stderr tail will say timeout.
-            return subprocess.CompletedProcess(
-                args=cmd,
-                returncode=124,
-                stdout=e.stdout or "",
-                stderr=(e.stderr or "") + f"\n[timeout after {timeout}s]",
-            )
+        def invoke(**options) -> subprocess.CompletedProcess:
+            try:
+                return subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=timeout,
+                    cwd=str(cwd) if cwd else None, check=False, **options,
+                )
+            except subprocess.TimeoutExpired as exc:
+                # Python may expose partial output as bytes even with text=True.
+                def as_text(value):
+                    return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value or ""
+
+                return subprocess.CompletedProcess(
+                    args=cmd, returncode=124, stdout=as_text(exc.stdout),
+                    stderr=as_text(exc.stderr) + f"\n[timeout after {timeout}s]",
+                )
+
+        proc = invoke()
+        # HyperFrames prefers its managed chrome-headless-shell cache.
+        # A newly published browser can require OS symbols that are not
+        # present on an otherwise supported host (for example, a newer
+        # VideoToolbox symbol on macOS Monterey). In that narrow case,
+        # retry with an installed Chromium-compatible browser. Respect an
+        # explicitly configured HYPERFRAMES_BROWSER_PATH and never change
+        # render engines or bypass a genuine composition validation error.
+        if (
+            proc.returncode not in (0, 124)
+            and not os.environ.get("HYPERFRAMES_BROWSER_PATH")
+            and self._is_browser_launch_failure(proc)
+        ):
+            browser_path = self._system_chromium_path()
+            if browser_path:
+                retry_env = os.environ.copy()
+                retry_env["HYPERFRAMES_BROWSER_PATH"] = browser_path
+                log.warning(
+                    "Managed HyperFrames browser could not launch; retrying "
+                    "with system Chromium-compatible browser at %s",
+                    browser_path,
+                )
+                retry_proc = invoke(env=retry_env)
+                provenance = {
+                    "event": "hyperframes_browser_fallback",
+                    "browser_path": browser_path,
+                    "managed_returncode": proc.returncode,
+                    "managed_stdout_tail": str(proc.stdout or "")[-1000:],
+                    "managed_stderr_tail": str(proc.stderr or "")[-1000:],
+                }
+                proc = subprocess.CompletedProcess(
+                    args=retry_proc.args,
+                    returncode=retry_proc.returncode,
+                    stdout=retry_proc.stdout,
+                    stderr=(retry_proc.stderr or "")
+                    + "\n[openmontage-provenance]"
+                    + json.dumps(provenance, ensure_ascii=False, sort_keys=True),
+                )
+        return proc
 
     @staticmethod
     def _is_browser_launch_failure(proc: subprocess.CompletedProcess) -> bool:

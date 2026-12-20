@@ -225,6 +225,27 @@ def test_hyperframes_failed_browser_retry_preserves_machine_readable_provenance(
     assert "VideoToolbox" in provenance["managed_stderr_tail"]
 
 
+@pytest.mark.parametrize("fallback", [False, True])
+def test_hyperframes_browser_timeout_keeps_partial_output(monkeypatch, tmp_path, fallback):
+    import subprocess
+
+    def timeout(cmd, **kwargs):
+        if fallback and "env" not in kwargs:
+            return subprocess.CompletedProcess(
+                cmd, 1, "", "Chrome not found\nFailed to install chrome-headless-shell"
+            )
+        raise subprocess.TimeoutExpired(cmd, 1, output=b"starting", stderr=b"busy")
+
+    monkeypatch.delenv("HYPERFRAMES_BROWSER_PATH", raising=False)
+    monkeypatch.setattr(subprocess, "run", timeout)
+    monkeypatch.setattr(HyperFramesCompose, "_system_chromium_path", staticmethod(lambda: "/chromium"))
+    result = HyperFramesCompose()._run_hf(["render"], cwd=tmp_path, timeout=1, check=False)
+    assert result.returncode == 124
+    assert result.stdout == "starting"
+    assert result.stderr.startswith("busy\n[timeout after 1s]")
+    assert ("[openmontage-provenance]" in result.stderr) is fallback
+
+
 def test_hyperframes_layer2_skill_names_correct_package():
     """Regression: skills/core/hyperframes.md previously claimed HyperFrames
     was 'consumable via `npx @hyperframes/cli`' which is the 404-ing name.

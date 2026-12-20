@@ -24,6 +24,9 @@ def selected_ids(plan: dict) -> set[str]:
         ("trend-alt", "Գտիր տռենդներ։", CONTROL_AGENTS | {"research-accuracy"}),
         ("trend-en", "Find Instagram trends", CONTROL_AGENTS | {"research-accuracy"}),
         ("metrics", "Վերլուծիր էջի վիճակագրությունը։", CONTROL_AGENTS | {"distribution-growth"}),
+        ("reel-metrics", "Վերլուծիր ռիլերի վիճակագրությունը։", CONTROL_AGENTS | {"distribution-growth"}),
+        ("reel-trends", "Գտիր Instagram Reel-ի թրենդները։", CONTROL_AGENTS | {"research-accuracy"}),
+        ("trends-en", "Find Instagram Reels trends", CONTROL_AGENTS | {"research-accuracy"}),
         ("location", "Նկարահանման հրապարակում։", CONTROL_AGENTS),
         (
             "research",
@@ -194,8 +197,12 @@ def test_draft_instruction_is_not_a_publication_request(registry: AgentRegistry,
     assert task_for(plan, phase="owner_gate")["approval_gate"] == "publication"
 
 
-def test_reel_caption_does_not_commission_a_render(registry: AgentRegistry) -> None:
-    caption = plan_for(registry, "Գրիր ռիլի նկարագրությունը։", request_id="caption")
+@pytest.mark.parametrize("text", [
+    "Գրիր ռիլի նկարագրությունը։",
+    "Գրիր ռիլի նկարագրության տեքստը։",
+])
+def test_reel_caption_does_not_commission_a_render(registry: AgentRegistry, text: str) -> None:
+    caption = plan_for(registry, text, request_id="caption")
     assert caption["signals"]["formats"] == ["caption"]
     assert "media-producer" not in selected_ids(caption)
     assert caption["owner_gates"] == []

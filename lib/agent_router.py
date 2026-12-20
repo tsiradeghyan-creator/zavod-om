@@ -42,6 +42,10 @@ class AgentRoutingError(ValueError):
 
 
 TREND_TERMS = ("թրենդ", "տրենդ", "տռենդ", "միտումներ", "trends", "trending")
+REEL_SUBJECT = re.compile(
+    r"\b(?:ռիլս?(?:ի|երի)|reels?(?:-(?:ի|երի))?) "
+    r"(?=նկարագրությ|վիճակագր|caption|analytics|" + "|".join(TREND_TERMS) + ")"
+)
 PUBLICATION_TERMS = ("հրապարակ", "տեղադրիր", "տեղադրեք", "publish")
 NON_PUBLICATION = re.compile(
     r"\b(?:(?:do not|don['’]t) publish|մի (?:հրապարակ|տեղադր)(?:իր|եք)"
@@ -54,9 +58,9 @@ def _lexical_text(text: str) -> str:
     # card scoring. Keep the original brief, other commands and typed risks.
     folded = re.sub("[՛՜՞]", "", text.casefold())
     folded = NON_PUBLICATION.sub(" ", folded)
-    # In "ռիլի նկարագրությունը" the reel is the subject of the caption.
-    # A separate request for a reel elsewhere in the brief still counts.
-    return re.sub(r"\bռիլի (?=նկարագրությ)", "", folded)
+    # A reel can be the subject of a caption, statistics or trends query.
+    # Only remove that mention. A separately requested reel still counts.
+    return REEL_SUBJECT.sub("", folded)
 
 
 INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -111,7 +115,7 @@ SIGNAL_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         "article": ("հոդված", "article"),
         "newsletter": ("լրատու", "newsletter"),
         "social_post": ("գրառում", "social post"),
-        "caption": ("նկարագրություն", "caption"),
+        "caption": ("նկարագրությ", "caption"),
         "carousel": ("կարուսել", "carousel"),
         "reel": ("ռիլ", "reel"),
         "promo": ("պրոմո", "promo"),
