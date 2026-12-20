@@ -30,3 +30,17 @@ jobs:
           python -m pip install -r requirements-dev.txt
       - name: Exercise routing, receipts, recovery and delivery with test hosts
         run: make test-team PYTHON=python
+      - name: Verify media fixtures and browser fallback
+        run: |
+          python -m pytest -q tests/contracts/test_phase1_golden.py tests/contracts/test_phase2_comparison.py
+          python -m pytest -q tests/tools/test_hyperframes_compose.py -k 'browser or does_not_retry'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: remotion-composer/package-lock.json
+      - name: Type-check Remotion compositions
+        working-directory: remotion-composer
+        run: |
+          npm ci
+          ./node_modules/.bin/tsc --noEmit
