@@ -21,7 +21,7 @@ Layer 2: skills/                          "How OpenMontage uses these tools"
 
 Layer 3: .agents/skills/                  "How the technology itself works"
          Generic API knowledge from        Correct import paths, code patterns,
-         skills.sh (47 installed skills)   constraints, parameters â€" tech-agnostic
+         skills.sh and local guides       constraints, parameters â€" tech-agnostic
 ```
 
 **How the agent uses this:**
@@ -297,9 +297,19 @@ Load via `styles/playbook_loader.py`: `load_playbook("clean-professional")`
 
 Project-owned ZavodOM guides are versioned under `.agents/skills/` and bound to roles in `agents/registry.yaml`. They require no external skill installation. Third-party skills can be managed via `npx skills add`.
 
+The four editorial packages below ship with the checkout, including their MIT licenses.
+Use the corresponding ZavodOM guide as the entry point. The installed packages
+supply references for that role. Their Codex metadata disables automatic invocation
+outside that route. Two optional listening links in Social point to their pinned
+upstream files. When updating packages, retain those local settings and run
+`python -m pytest -q tests/agents/test_editorial_skills.py` before dispatching a new plan.
+
 | Category | Installed Skills | Source |
 |----------|-----------------|--------|
 | **ZavodOM editorial** | [`zavod-social`](../.agents/skills/zavod-social/SKILL.md), [`zavod-hy-check`](../.agents/skills/zavod-hy-check/SKILL.md), [`zavod-analytics`](../.agents/skills/zavod-analytics/SKILL.md) | Project guides for social drafts, Eastern Armenian review and verified 48-hour results |
+| **Social formats** | [social](../.agents/skills/social/SKILL.md) | [Corey Haines, 90606af](https://github.com/coreyhaines31/marketingskills/tree/90606af73c0848bc7d86e011a2e305c83961e0b3/skills/social) |
+| **Instagram measurement** | [analytics-and-reporting](../.agents/skills/analytics-and-reporting/SKILL.md) | [Social Media Skills, f28cef2](https://github.com/social-media-skills/skills/tree/f28cef2b7067ec64e79c9d85421c022c06659e03/skills/analytics-and-reporting) |
+| **Eastern Armenian** | [hy-text](../.agents/skills/hy-text/SKILL.md), [hy-check](../.agents/skills/hy-check/SKILL.md) | [Arman Khachatryan, 88e12c4](https://github.com/arm092/hy-text/tree/88e12c4dcdd530810094f50f79d01ebe25d7f4ea/skills) |
 | **Video Composition** | `remotion-best-practices`, `remotion`, `hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `website-to-hyperframes` | `remotion-dev/skills`, `digitalsamba/claude-code-video-toolkit`, `heygen-com/hyperframes` |
 | **Video Processing** | `ffmpeg`, `video_toolkit` | `digitalsamba/claude-code-video-toolkit` |
 | **TTS & Audio** | `text-to-speech`, `speech-to-text`, `music`, `sound-effects`, `elevenlabs`, `agents`, `setup-api-key` | `elevenlabs/skills`, `digitalsamba/claude-code-video-toolkit` |

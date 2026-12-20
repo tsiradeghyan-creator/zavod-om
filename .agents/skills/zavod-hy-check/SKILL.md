@@ -7,6 +7,12 @@ description: Review modern Eastern Armenian drafts in reformed orthography, incl
 
 Start with the exact draft, requested register and any approved voice evidence. For Western Armenian, traditional spelling or uncertain dialect, identify the passages needing separate expertise. Leave them unchanged.
 
+For a requested review or a publication-bound draft, follow the full
+[hy-check procedure](../hy-check/SKILL.md), including the required
+[rule tables](../hy-text/references/). For an initial draft, use the
+[hy-text safe pass](../hy-text/SKILL.md). Cite verified rule IDs. Keep
+suggestions separate from locked text. A missing table blocks a full review.
+
 ## Review in order
 
 1. Mark verbatim quotations, locked names, links, handles, code, identifiers and intentional foreign-language passages. Preserve their spelling, punctuation and position. If a protected span seems wrong, report it for review without touching the source.
@@ -30,4 +36,5 @@ Start with the exact draft, requested register and any approved voice evidence. 
 | Fidelity | A protected character changed or the suggestion changes the speaker's intent. |
 | Evidence | A mandatory check failed, a strict profile lacks corpus evidence or an edit is asserted without an explanation. |
 
-This local review draws on the [hy-text and hy-check project](https://github.com/arm092/hy-text). It covers a limited set of checks. Do not claim full upstream corpus review or invent rule identifiers. Keep the original files intact and leave final approval to the owner.
+The installed [hy-text rules](../hy-text/SKILL.md) and [hy-check procedure](../hy-check/SKILL.md)
+support this review. Preserve the original files and leave final approval to the owner.

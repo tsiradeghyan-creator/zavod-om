@@ -133,7 +133,7 @@
         "input_artifacts": {"$ref": "#/$defs/stringList"},
         "instruction_hashes": {
           "type": "object",
-          "propertyNames": {"pattern": "^(?:skills/.+\\.md|\\.agents/skills/zavod-(?:social|hy-check|analytics)/SKILL\\.md)$"},
+          "propertyNames": {"pattern": "^(?:skills/.+\\.md|\\.agents/skills/(?:zavod-(?:social|hy-check|analytics)/SKILL\\.md|(?:social|analytics-and-reporting|hy-text|hy-check)/(?:SKILL|references/[a-z0-9-]+)\\.md))$"},
           "additionalProperties": {"$ref": "#/$defs/hash"},
           "minProperties": 1
         },

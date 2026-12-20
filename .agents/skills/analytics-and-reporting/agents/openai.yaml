@@ -1,0 +1,6 @@
+interface:
+  display_name: "Analytics and Reporting"
+  short_description: "Interpret verified post measurements"
+
+policy:
+  allow_implicit_invocation: false

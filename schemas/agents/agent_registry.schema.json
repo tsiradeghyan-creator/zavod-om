@@ -83,7 +83,7 @@
         },
         "skills": {
           "type": "array",
-          "items": {"type": "string", "pattern": "^(?:skills/.+\\.md|\\.agents/skills/zavod-(?:social|hy-check|analytics)/SKILL\\.md)$"},
+          "items": {"type": "string", "pattern": "^(?:skills/.+\\.md|\\.agents/skills/(?:zavod-(?:social|hy-check|analytics)/SKILL\\.md|(?:social|analytics-and-reporting|hy-text|hy-check)/SKILL\\.md))$"},
           "minItems": 1,
           "uniqueItems": true
         },

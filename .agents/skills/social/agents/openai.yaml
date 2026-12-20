@@ -1,0 +1,6 @@
+interface:
+  display_name: "Social"
+  short_description: "Social drafts for the approved project brief"
+
+policy:
+  allow_implicit_invocation: false
