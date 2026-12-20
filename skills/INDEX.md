@@ -297,6 +297,13 @@ Load via `styles/playbook_loader.py`: `load_playbook("clean-professional")`
 
 Project-owned ZavodOM guides are versioned under `.agents/skills/` and bound to roles in `agents/registry.yaml`. They require no external skill installation. Third-party skills can be managed via `npx skills add`.
 
+The four media guides are project-local adaptations for quality checks. The production
+agent inspects the export, the localization director reviews the transcript and timings,
+and the independent auditor verifies the exact final artifact. For text-only jobs these
+guides stay idle. Scripts are read-only local checks and require no service credentials.
+Each guide has a pinned source and an MIT notice. Keep the tool permissions of the
+assigned role. Changing a guide or its validator requires a fresh plan.
+
 The four editorial packages below ship with the checkout, including their MIT licenses.
 Use the corresponding ZavodOM guide as the entry point. The installed packages
 supply references for that role. Their Codex metadata disables automatic invocation
@@ -310,6 +317,10 @@ upstream files. When updating packages, retain those local settings and run
 | **Social formats** | [social](../.agents/skills/social/SKILL.md) | [Corey Haines, 90606af](https://github.com/coreyhaines31/marketingskills/tree/90606af73c0848bc7d86e011a2e305c83961e0b3/skills/social) |
 | **Instagram measurement** | [analytics-and-reporting](../.agents/skills/analytics-and-reporting/SKILL.md) | [Social Media Skills, f28cef2](https://github.com/social-media-skills/skills/tree/f28cef2b7067ec64e79c9d85421c022c06659e03/skills/analytics-and-reporting) |
 | **Eastern Armenian** | [hy-text](../.agents/skills/hy-text/SKILL.md), [hy-check](../.agents/skills/hy-check/SKILL.md) | [Arman Khachatryan, 88e12c4](https://github.com/arm092/hy-text/tree/88e12c4dcdd530810094f50f79d01ebe25d7f4ea/skills) |
+| **Subtitle timing** | [caption-qa](../.agents/skills/caption-qa/SKILL.md) | [skills.sh · github/awesome-copilot](https://skills.sh/github/awesome-copilot/caption-qa) |
+| **Captions and accessibility** | [captions-media-accessibility](../.agents/skills/captions-media-accessibility/SKILL.md) | [skills.sh · calesthio/generative-media-skills](https://skills.sh/calesthio/generative-media-skills/captions-media-accessibility) |
+| **Loudness and true peak** | [audio-mixing-mastering](../.agents/skills/audio-mixing-mastering/SKILL.md) | [skills.sh · calesthio/generative-media-skills](https://skills.sh/calesthio/generative-media-skills/audio-mixing-mastering) |
+| **Encoded video checks** | [video-qa](../.agents/skills/video-qa/SKILL.md) | [skills.sh · iamaanahmad/agents-video-editing-skills](https://skills.sh/iamaanahmad/agents-video-editing-skills/video-qa) |
 | **Video Composition** | `remotion-best-practices`, `remotion`, `hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `website-to-hyperframes` | `remotion-dev/skills`, `digitalsamba/claude-code-video-toolkit`, `heygen-com/hyperframes` |
 | **Video Processing** | `ffmpeg`, `video_toolkit` | `digitalsamba/claude-code-video-toolkit` |
 | **TTS & Audio** | `text-to-speech`, `speech-to-text`, `music`, `sound-effects`, `elevenlabs`, `agents`, `setup-api-key` | `elevenlabs/skills`, `digitalsamba/claude-code-video-toolkit` |

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Caption QA"
+  short_description: "Review caption timing and line breaks against the delivery brief"
+
+policy:
+  allow_implicit_invocation: false

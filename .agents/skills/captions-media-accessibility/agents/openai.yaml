@@ -1,0 +1,6 @@
+interface:
+  display_name: "Accessible captions"
+  short_description: "Plan accessible captions, SDH and transcripts for each cut"
+
+policy:
+  allow_implicit_invocation: false

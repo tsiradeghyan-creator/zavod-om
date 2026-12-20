@@ -133,7 +133,25 @@
         "input_artifacts": {"$ref": "#/$defs/stringList"},
         "instruction_hashes": {
           "type": "object",
-          "propertyNames": {"pattern": "^(?:skills/.+\\.md|\\.agents/skills/(?:zavod-(?:social|hy-check|analytics)/SKILL\\.md|(?:social|analytics-and-reporting|hy-text|hy-check)/(?:SKILL|references/[a-z0-9-]+)\\.md))$"},
+          "propertyNames": {
+            "type": "string",
+            "anyOf": [
+              {
+                "pattern": "^(?:skills/.+\\.md|\\.agents/skills/(?:zavod-(?:social|hy-check|analytics)/SKILL\\.md|(?:social|analytics-and-reporting|hy-text|hy-check)/(?:SKILL|references/[a-z0-9-]+)\\.md))$"
+              },
+              {
+                "enum": [
+                  ".agents/skills/caption-qa/SKILL.md",
+                  ".agents/skills/captions-media-accessibility/SKILL.md",
+                  ".agents/skills/audio-mixing-mastering/SKILL.md",
+                  ".agents/skills/video-qa/SKILL.md",
+                  ".agents/skills/captions-media-accessibility/scripts/validate_captions.py",
+                  ".agents/skills/audio-mixing-mastering/scripts/measure_loudness.py",
+                  ".agents/skills/video-qa/scripts/probe.py"
+                ]
+              }
+            ]
+          },
           "additionalProperties": {"$ref": "#/$defs/hash"},
           "minProperties": 1
         },

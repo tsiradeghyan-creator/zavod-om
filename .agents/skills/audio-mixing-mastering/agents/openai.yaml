@@ -1,0 +1,6 @@
+interface:
+  display_name: "Mix and mastering"
+  short_description: "Check dialogue, loudness and true peak after encoding"
+
+policy:
+  allow_implicit_invocation: false

@@ -469,6 +469,8 @@ agents:
       keywords_none: []
     skills:
       - skills/zavod-craft/localization.md
+      - .agents/skills/caption-qa/SKILL.md
+      - .agents/skills/captions-media-accessibility/SKILL.md
     input_artifacts: [script, source_media_review, rights_manifest]
     output_artifact: localization_package
     allowed_tools: [artifact_read, transcript_read]
@@ -531,6 +533,10 @@ agents:
       - skills/zavod-craft/ai-pipeline.md
       - skills/zavod-craft/post-production.md
       - skills/pipelines/zavod/compose-director.md
+      - .agents/skills/caption-qa/SKILL.md
+      - .agents/skills/captions-media-accessibility/SKILL.md
+      - .agents/skills/audio-mixing-mastering/SKILL.md
+      - .agents/skills/video-qa/SKILL.md
     input_artifacts: [script, scene_plan, visual_plan, asset_manifest, edit_decisions]
     output_artifact: render_report
     allowed_tools: [tool_registry, media_generation, media_analysis, file_hash]
@@ -730,6 +736,10 @@ agents:
       - .agents/skills/zavod-hy-check/SKILL.md
       - .agents/skills/hy-text/SKILL.md
       - .agents/skills/hy-check/SKILL.md
+      - .agents/skills/caption-qa/SKILL.md
+      - .agents/skills/captions-media-accessibility/SKILL.md
+      - .agents/skills/audio-mixing-mastering/SKILL.md
+      - .agents/skills/video-qa/SKILL.md
     input_artifacts: []
     output_artifact: fallback_contribution
     allowed_tools:
@@ -789,6 +799,10 @@ agents:
       - skills/zavod-craft/auto-verification-loop.md
       - skills/zavod-craft/continuity-qc-supervisor.md
       - skills/zavod-craft/mastering-delivery-qc.md
+      - .agents/skills/caption-qa/SKILL.md
+      - .agents/skills/captions-media-accessibility/SKILL.md
+      - .agents/skills/audio-mixing-mastering/SKILL.md
+      - .agents/skills/video-qa/SKILL.md
     input_artifacts: []
     output_artifact: independent_quality_report
     allowed_tools: [artifact_read, tests, media_analysis, file_hash]

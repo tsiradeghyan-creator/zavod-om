@@ -83,7 +83,22 @@
         },
         "skills": {
           "type": "array",
-          "items": {"type": "string", "pattern": "^(?:skills/.+\\.md|\\.agents/skills/(?:zavod-(?:social|hy-check|analytics)/SKILL\\.md|(?:social|analytics-and-reporting|hy-text|hy-check)/SKILL\\.md))$"},
+          "items": {
+            "type": "string",
+            "anyOf": [
+              {
+                "pattern": "^(?:skills/.+\\.md|\\.agents/skills/(?:zavod-(?:social|hy-check|analytics)/SKILL\\.md|(?:social|analytics-and-reporting|hy-text|hy-check)/SKILL\\.md))$"
+              },
+              {
+                "enum": [
+                  ".agents/skills/caption-qa/SKILL.md",
+                  ".agents/skills/captions-media-accessibility/SKILL.md",
+                  ".agents/skills/audio-mixing-mastering/SKILL.md",
+                  ".agents/skills/video-qa/SKILL.md"
+                ]
+              }
+            ]
+          },
           "minItems": 1,
           "uniqueItems": true
         },

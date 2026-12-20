@@ -23,6 +23,12 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REGISTRY_PATH = ROOT / "agents" / "registry.yaml"
 REGISTRY_SCHEMA_PATH = ROOT / "schemas" / "agents" / "agent_registry.schema.json"
 COMMON_AGENT_INSTRUCTIONS = ("skills/meta/agent-routing.md",)
+# A change to a bundled check invalidates the same plan as a change to its guide.
+MEDIA_CHECKS = {
+    ".agents/skills/captions-media-accessibility/SKILL.md": "validate_captions.py",
+    ".agents/skills/audio-mixing-mastering/SKILL.md": "measure_loudness.py",
+    ".agents/skills/video-qa/SKILL.md": "probe.py",
+}
 
 
 class AgentRegistryError(ValueError):
@@ -132,7 +138,12 @@ class AgentRegistry:
                 references = (ROOT / raw).parent / "references"
                 for path in sorted(references.glob("*.md")):
                     instructions[path.relative_to(ROOT).as_posix()] = None
-        return {raw: file_hash(_safe_repo_path(raw, suffix=".md")) for raw in instructions}
+        hashes = {raw: file_hash(_safe_repo_path(raw, suffix=".md")) for raw in instructions}
+        for guide, filename in MEDIA_CHECKS.items():
+            if guide in instructions:
+                script = (Path(guide).parent / "scripts" / filename).as_posix()
+                hashes[script] = file_hash(_safe_repo_path(script, suffix=".py"))
+        return hashes
 
     def platform_adapter_hashes(self, agent_id: str) -> dict[str, str]:
         card = self.get(agent_id)
