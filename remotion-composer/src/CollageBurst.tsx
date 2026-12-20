@@ -55,13 +55,13 @@ export interface CollageClip {
   seed?: number;
 }
 
-export interface CollageBurstProps {
+export type CollageBurstProps = {
   backgroundSrc: string;
   backgroundInSeconds?: number;
   curtainStartSeconds: number;
   curtainEndSeconds: number;
   clips: CollageClip[];
-}
+};
 
 // ----------------------------------------------------------------------------
 // Opening text — elegant serif card that lives in the pre-reveal black, then

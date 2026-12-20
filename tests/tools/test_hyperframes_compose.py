@@ -46,7 +46,11 @@ def test_hyperframes_get_info_reports_runtime():
     }
 
 
-def test_hyperframes_retries_managed_browser_launch_failure(monkeypatch, tmp_path):
+@pytest.mark.parametrize("diagnostic", [
+    "Failed to launch the browser process",
+    "Chrome not found\nFailed to install chrome-headless-shell 158: All providers failed",
+])
+def test_hyperframes_retries_managed_browser_launch_failure(monkeypatch, tmp_path, diagnostic):
     """A broken managed browser may retry with local Chromium, not another engine."""
     import subprocess
     import tools.video.hyperframes_compose as hyperframes_module
@@ -59,8 +63,8 @@ def test_hyperframes_retries_managed_browser_launch_failure(monkeypatch, tmp_pat
             return subprocess.CompletedProcess(
                 args=args[0],
                 returncode=1,
-                stdout='{"ok":false,"error":"Failed to launch the browser process"}',
-                stderr="dyld[1]: Symbol not found",
+                stdout='{"ok":false}',
+                stderr=diagnostic,
             )
         return subprocess.CompletedProcess(
             args=args[0], returncode=0, stdout='{"ok":true}', stderr=""

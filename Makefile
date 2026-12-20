@@ -5,6 +5,14 @@ UV_PIP := uv pip install --python $(PYTHON)
 
 # ---- One-command setup ----
 
+# Bootstrap only the default interpreter. An explicit PYTHON stays in charge.
+ifeq ($(PYTHON),./.venv/bin/python)
+setup install install-dev install-gpu: | $(PYTHON)
+
+$(PYTHON):
+	uv venv .venv
+endif
+
 setup:
 	@echo "==> Installing Python dependencies..."
 	$(UV_PIP) -r requirements.txt

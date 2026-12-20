@@ -20,6 +20,11 @@ def selected_ids(plan: dict) -> set[str]:
     ("request_id", "text", "expected"),
     [
         ("minimal", "Ասա մեկ պարզ պատասխան։", CONTROL_AGENTS),
+        ("trend", "Գտիր Instagram-ի թրենդները։", CONTROL_AGENTS | {"research-accuracy"}),
+        ("trend-alt", "Գտիր տռենդներ։", CONTROL_AGENTS | {"research-accuracy"}),
+        ("trend-en", "Find Instagram trends", CONTROL_AGENTS | {"research-accuracy"}),
+        ("metrics", "Վերլուծիր էջի վիճակագրությունը։", CONTROL_AGENTS | {"distribution-growth"}),
+        ("location", "Նկարահանման հրապարակում։", CONTROL_AGENTS),
         (
             "research",
             "Ստուգիր այս փաստը վերջին պաշտոնական աղբյուրներով։",
@@ -125,6 +130,10 @@ def test_high_risk_signals_force_the_mandatory_specialist(
 @pytest.mark.parametrize("text", [
     "Հրապարակիր արդեն հաստատված նյութը։",
     "Տեղադրիր գրառումը Instagram-ում։",
+    "Տեղադրիր արդեն հաստատված նյութը Instagram-ում։",
+    "Տեղադրե՛ք արդեն հաստատված նյութը Instagram-ում։",
+    "Նկարահանման հրապարակում պատրաստած նյութը հրապարակի՛ր։",
+    "Մի տեղադրիր սևագիրը։ Հրապարակիր հաստատված տարբերակը։",
     "Do not publish the draft. Publish the final version.",
 ])
 def test_publication_trigger_carries_exact_owner_gate(registry: AgentRegistry, text: str) -> None:
@@ -169,6 +178,8 @@ def test_ungated_publication_plan_cannot_replay(registry: AgentRegistry, signals
 @pytest.mark.parametrize("text", [
     "Գրիր գրառում, բայց մի՛ հրապարակիր։",
     "Գրիր գրառում, բայց մի տեղադրիր։",
+    "Գրիր ռիլի նկարագրությունը, մի հրապարակիր։",
+    "Գրիր գրառում, բայց մի՛ տեղադրեք։",
     "Write a caption. Do not publish.",
 ])
 def test_draft_instruction_is_not_a_publication_request(registry: AgentRegistry, text: str) -> None:
@@ -181,6 +192,19 @@ def test_draft_instruction_is_not_a_publication_request(registry: AgentRegistry,
     # Negation must never erase an explicitly declared risk.
     plan = plan_for(registry, text, request_id="explicit-risk", risks=["publication"])
     assert task_for(plan, phase="owner_gate")["approval_gate"] == "publication"
+
+
+def test_reel_caption_does_not_commission_a_render(registry: AgentRegistry) -> None:
+    caption = plan_for(registry, "Գրիր ռիլի նկարագրությունը։", request_id="caption")
+    assert caption["signals"]["formats"] == ["caption"]
+    assert "media-producer" not in selected_ids(caption)
+    assert caption["owner_gates"] == []
+
+    both = plan_for(
+        registry, "Ստեղծիր ռիլ ու գրիր ռիլի նկարագրությունը։", request_id="both"
+    )
+    assert set(both["signals"]["formats"]) == {"reel", "caption"}
+    assert "media-producer" in selected_ids(both)
 
 
 def test_unknown_capability_blocks_instead_of_guessing(registry: AgentRegistry) -> None:

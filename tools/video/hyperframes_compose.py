@@ -1208,6 +1208,10 @@ class HyperFramesCompose(BaseTool):
         output = f"{proc.stdout or ''}\n{proc.stderr or ''}".lower()
         if "failed to launch the browser process" in output:
             return True
+        # HyperFrames can fail before launch when its managed binary cannot
+        # be downloaded. Only retry this specific missing-browser diagnostic.
+        if "chrome not found" in output and "failed to install chrome-headless-shell" in output:
+            return True
         browser_runtime_markers = (
             "chrome",
             "chromium",

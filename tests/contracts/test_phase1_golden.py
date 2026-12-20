@@ -49,13 +49,11 @@ class TestTalkingHeadManifest:
 class TestGoldenScenarioArtifacts:
     """Validate golden scenario artifact samples against schemas."""
 
-    GOLDEN_PATH = PROJECT_ROOT / "eval" / "golden_scenarios" / "talking_head_basic.json"
+    GOLDEN_PATH = PROJECT_ROOT / "tests" / "eval" / "golden_scenarios" / "talking_head_basic.json"
 
     @pytest.fixture
     def golden(self):
-        if not self.GOLDEN_PATH.exists():
-            pytest.skip("Golden scenario file not found")
-        return json.loads(self.GOLDEN_PATH.read_text())
+        return json.loads(self.GOLDEN_PATH.read_text(encoding="utf-8"))
 
     def test_golden_file_structure(self, golden):
         assert "inputs" in golden

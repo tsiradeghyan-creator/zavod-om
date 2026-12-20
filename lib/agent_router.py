@@ -41,12 +41,22 @@ class AgentRoutingError(ValueError):
     """Raised when a request or activation graph cannot be routed safely."""
 
 
-PUBLICATION_TERMS = ("հրապարակ", "տեղադրիր", "publish")
-# Strip only negated commands from lexical inference. Preserve the original brief,
-# any affirmative command elsewhere in it and explicit host-supplied risks.
-NEGATED_PUBLICATION = re.compile(
-    r"\b(?:(?:do not|don['’]t) publish|մի[՛՜]? (?:հրապարակիր|տեղադրիր)|չհրապարակես)\b"
+TREND_TERMS = ("թրենդ", "տրենդ", "տռենդ", "միտումներ", "trends", "trending")
+PUBLICATION_TERMS = ("հրապարակ", "տեղադրիր", "տեղադրեք", "publish")
+NON_PUBLICATION = re.compile(
+    r"\b(?:(?:do not|don['’]t) publish|մի (?:հրապարակ|տեղադր)(?:իր|եք)"
+    r"|չ(?:հրապարակ|տեղադր)(?:ես|եք)|նկարահանման հրապարակ(?:ում|ի|ից|ը|ն)?)\b"
 )
+
+
+def _lexical_text(text: str) -> str:
+    # Ignore Armenian stress marks and local exceptions in both inference and
+    # card scoring. Keep the original brief, other commands and typed risks.
+    folded = re.sub("[՛՜՞]", "", text.casefold())
+    folded = NON_PUBLICATION.sub(" ", folded)
+    # In "ռիլի նկարագրությունը" the reel is the subject of the caption.
+    # A separate request for a reel elsewhere in the brief still counts.
+    return re.sub(r"\bռիլի (?=նկարագրությ)", "", folded)
 
 
 INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -57,7 +67,7 @@ INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "edit video", "post-production", "create a video", "make a video", "generate a video",
         "produce a video", "make an animated explainer", "create an animated explainer",
     )),
-    ("research", ("հետազոտ", "աղբյուր", "վերջին", "համեմատ", "research", "benchmark", "latest source")),
+    ("research", ("հետազոտ", "աղբյուր", "վերջին", "համեմատ", "research", "benchmark", "latest source", *TREND_TERMS)),
     ("content_transformation", ("թարգման", "տեղայնաց", "վերաշարադր", "translation", "localize", "rewrite")),
     ("content_creation", ("գրիր", "ստեղծիր", "սցենար", "հոդված", "գրառում", "draft", "write", "create", "script")),
 )
@@ -67,7 +77,7 @@ SIGNAL_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         "agents": ("գործակալ", "ագենտ", "agent"),
         "architecture": ("ճարտարապետ", "համակարգ", "architecture", "orchestrator"),
         "tests": ("փորձարկ", "թեստ", "test", "eval"),
-        "research": ("հետազոտ", "աղբյուր", "research", "source"),
+        "research": ("հետազոտ", "աղբյուր", "research", "source", *TREND_TERMS),
         "benchmark": (
             "աշխարհում լավագույն",
             "աշխարհում ամենալավ",
@@ -92,7 +102,7 @@ SIGNAL_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         "edit": ("մոնտաժ", "edit"),
         "audio": ("ձայն", "միքս", "audio", "sound", "mix"),
         "distribution": (*PUBLICATION_TERMS, "հարթակ", "platform"),
-        "analytics": ("վերլուծություն", "աճ", "analytics", "growth"),
+        "analytics": ("վերլուծություն", "վիճակագր", "աճ", "analytics", "growth"),
     },
     "formats": {
         "screenplay": ("սցենար", "screenplay"),
@@ -258,7 +268,7 @@ def build_agent_request(
     if not isinstance(text, str) or not text.strip():
         raise AgentRoutingError("Agent request text must be a non-empty string.")
     normalized = re.sub(r"\s+", " ", text).strip()
-    folded = NEGATED_PUBLICATION.sub(" ", normalized.casefold())
+    folded = _lexical_text(normalized)
     inferred_topics = _infer_signals(folded, "topics")
     inferred_formats = _infer_signals(folded, "formats")
     inferred_risks = _infer_signals(folded, "risks")
@@ -322,7 +332,7 @@ def normalize_agent_request(value: str | dict[str, Any]) -> dict[str, Any]:
 
 
 def _score_agent(card: dict[str, Any], request: dict[str, Any]) -> tuple[float, list[str], bool]:
-    text = NEGATED_PUBLICATION.sub(" ", request["text"].casefold())
+    text = _lexical_text(request["text"])
     trigger = card["trigger"]
     excluded = _contains(text, trigger["keywords_none"])
     if excluded:
